@@ -1,0 +1,107 @@
+{
+  "type": "thread",
+  "idempotencyKey": "f1e2d3c4-0000-4000-8000-000000000001",
+  "rootTweetId": "1800000000000000001",
+  "url": "https://x.com/threadauthor/status/1800000000000000001",
+  "captureWarnings": [
+    "1 tweet(s) on the page could not be parsed and were skipped."
+  ],
+  "tweets": [
+    {
+      "tweetId": "1800000000000000001",
+      "permalink": "https://x.com/threadauthor/status/1800000000000000001",
+      "authorName": "Thread Author 🧙",
+      "authorHandle": "threadauthor",
+      "avatarUrl": "https://pbs.twimg.com/profile_images/1234/ava_normal.jpg",
+      "text": "Building a reader app 🚀 thread on #selfhosting with @frienddev — details at dogear.example/blog 中文也支持 🎉",
+      "timestamp": "2026-02-01T10:00:00.000Z",
+      "entities": [
+        {
+          "start": 34,
+          "end": 46,
+          "kind": "hashtag",
+          "display": "#selfhosting",
+          "href": "https://x.com/hashtag/selfhosting"
+        },
+        {
+          "start": 52,
+          "end": 62,
+          "kind": "mention",
+          "display": "@frienddev",
+          "href": "https://x.com/frienddev"
+        },
+        {
+          "start": 76,
+          "end": 95,
+          "kind": "url",
+          "display": "dogear.example/blog",
+          "href": "https://t.co/AbCdEf123"
+        }
+      ],
+      "media": [
+        {
+          "kind": "image",
+          "url": "https://pbs.twimg.com/media/AAA111.jpg",
+          "alt": "architecture diagram"
+        }
+      ],
+      "likeCount": 1337,
+      "repostCount": 42,
+      "quotedTweet": null,
+      "replyToTweetId": null,
+      "parentTweetId": null,
+      "quotedTweetId": null
+    },
+    {
+      "tweetId": "1800000000000000002",
+      "permalink": "https://x.com/threadauthor/status/1800000000000000002",
+      "authorName": "Thread Author 🧙",
+      "authorHandle": "threadauthor",
+      "avatarUrl": "https://pbs.twimg.com/profile_images/1234/ava_normal.jpg",
+      "text": "2/ The quoted take below aged well:",
+      "timestamp": "2026-02-01T10:02:00.000Z",
+      "entities": [],
+      "media": [],
+      "likeCount": null,
+      "repostCount": null,
+      "quotedTweet": {
+        "tweetId": "1700000000000000009",
+        "permalink": "https://x.com/quotedperson/status/1700000000000000009",
+        "authorName": "Quoted Person",
+        "authorHandle": "quotedperson",
+        "avatarUrl": null,
+        "text": "SQLite is underrated.",
+        "timestamp": "2025-12-01T08:00:00.000Z",
+        "entities": [],
+        "media": [],
+        "likeCount": null,
+        "repostCount": null
+      },
+      "replyToTweetId": "1800000000000000001",
+      "parentTweetId": "1800000000000000001",
+      "quotedTweetId": "1700000000000000009"
+    },
+    {
+      "tweetId": "1800000000000000003",
+      "permalink": "https://x.com/threadauthor/status/1800000000000000003",
+      "authorName": "Thread Author 🧙",
+      "authorHandle": "threadauthor",
+      "avatarUrl": null,
+      "text": "3/ Final tweet — no avatar node, no metrics, video below.",
+      "timestamp": "2026-02-01T10:05:00.000Z",
+      "entities": [],
+      "media": [
+        {
+          "kind": "videoPoster",
+          "url": "https://pbs.twimg.com/ext_tw_video_thumb/BBB222.jpg"
+        }
+      ],
+      "likeCount": null,
+      "repostCount": null,
+      "quotedTweet": null,
+      "replyToTweetId": "1800000000000000002",
+      "parentTweetId": "1800000000000000002",
+      "quotedTweetId": null
+    }
+  ]
+}

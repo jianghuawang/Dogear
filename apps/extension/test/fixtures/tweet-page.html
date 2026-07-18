@@ -1,0 +1,111 @@
+<!doctype html>
+<!--
+  Sanitized static fixture of an x.com tweet-detail page (markup shape as of
+  early 2026). It exercises: root tweet with entities/emoji/media, a quoted
+  tweet, a same-author continuation without metrics, a missing-avatar tweet,
+  an unrelated reply, a promoted tweet, a section break, and a malformed
+  article (no permalink/time). This provides a regression net for the
+  extraction logic — it does NOT prove compatibility with live X.
+-->
+<html>
+<body>
+<main role="main">
+  <div data-testid="cellInnerDiv">
+    <article data-testid="tweet">
+      <div data-testid="Tweet-User-Avatar">
+        <div data-testid="UserAvatar-Container-threadauthor">
+          <img src="https://pbs.twimg.com/profile_images/1234/ava_normal.jpg" alt="">
+        </div>
+      </div>
+      <div data-testid="User-Name">
+        <a href="/threadauthor"><span>Thread Author 🧙</span></a>
+        <a href="/threadauthor"><span>@threadauthor</span></a>
+      </div>
+      <div data-testid="tweetText" lang="en">
+        <span>Building a reader app 🚀 thread on </span><a href="/hashtag/selfhosting">#selfhosting</a><span> with </span><a href="/frienddev">@frienddev</a><span> — details at </span><a href="https://t.co/AbCdEf123">dogear.example/blog</a><span> 中文也支持 </span><img alt="🎉" src="https://abs-0.twimg.com/emoji/v2/svg/1f389.svg">
+      </div>
+      <div data-testid="tweetPhoto"><img src="https://pbs.twimg.com/media/AAA111.jpg" alt="architecture diagram"></div>
+      <a href="/threadauthor/status/1800000000000000001"><time datetime="2026-02-01T10:00:00.000Z">Feb 1</time></a>
+      <button data-testid="retweet" aria-label="42 reposts. Repost"><span>42</span></button>
+      <button data-testid="like" aria-label="1,337 Likes. Like"><span>1.3K</span></button>
+    </article>
+  </div>
+
+  <div data-testid="cellInnerDiv">
+    <article data-testid="tweet">
+      <div data-testid="UserAvatar-Container-threadauthor">
+        <img src="https://pbs.twimg.com/profile_images/1234/ava_normal.jpg" alt="">
+      </div>
+      <div data-testid="User-Name">
+        <a href="/threadauthor"><span>Thread Author 🧙</span></a>
+        <a href="/threadauthor"><span>@threadauthor</span></a>
+      </div>
+      <div data-testid="tweetText" lang="en"><span>2/ The quoted take below aged well:</span></div>
+      <div aria-labelledby="quote-1">
+        <div role="link" tabindex="0">
+          <div data-testid="User-Name">
+            <a href="/quotedperson"><span>Quoted Person</span></a>
+            <a href="/quotedperson"><span>@quotedperson</span></a>
+          </div>
+          <div data-testid="tweetText" lang="en"><span>SQLite is underrated.</span></div>
+          <a href="/quotedperson/status/1700000000000000009"><time datetime="2025-12-01T08:00:00.000Z">Dec 1</time></a>
+        </div>
+      </div>
+      <a href="/threadauthor/status/1800000000000000002"><time datetime="2026-02-01T10:02:00.000Z">Feb 1</time></a>
+      <button data-testid="retweet" aria-label="Repost"></button>
+      <button data-testid="like" aria-label="Like"></button>
+    </article>
+  </div>
+
+  <div data-testid="cellInnerDiv">
+    <article data-testid="tweet">
+      <div data-testid="User-Name">
+        <a href="/threadauthor"><span>Thread Author 🧙</span></a>
+        <a href="/threadauthor"><span>@threadauthor</span></a>
+      </div>
+      <div data-testid="tweetText" lang="en"><span>3/ Final tweet — no avatar node, no metrics, video below.</span></div>
+      <div data-testid="videoPlayer"><video poster="https://pbs.twimg.com/ext_tw_video_thumb/BBB222.jpg"></video></div>
+      <a href="/threadauthor/status/1800000000000000003"><time datetime="2026-02-01T10:05:00.000Z">Feb 1</time></a>
+    </article>
+  </div>
+
+  <div data-testid="cellInnerDiv">
+    <article data-testid="tweet">
+      <div data-testid="placementTracking"></div>
+      <div data-testid="User-Name">
+        <a href="/sponsor"><span>Sponsored Corp</span></a>
+        <a href="/sponsor"><span>@sponsor</span></a>
+      </div>
+      <div data-testid="tweetText" lang="en"><span>Buy our product now!</span></div>
+      <a href="/sponsor/status/1800000000000000077"><time datetime="2026-02-01T10:06:00.000Z">Feb 1</time></a>
+      <span>Promoted</span>
+    </article>
+  </div>
+
+  <div data-testid="cellInnerDiv">
+    <h2 role="heading">Discover more</h2>
+  </div>
+
+  <div data-testid="cellInnerDiv">
+    <article data-testid="tweet">
+      <div data-testid="User-Name">
+        <a href="/randomreplier"><span>Random Replier</span></a>
+        <a href="/randomreplier"><span>@randomreplier</span></a>
+      </div>
+      <div data-testid="tweetText" lang="en"><span>Great thread! Also, unrelated self-promo.</span></div>
+      <a href="/randomreplier/status/1800000000000000088"><time datetime="2026-02-01T10:07:00.000Z">Feb 1</time></a>
+    </article>
+  </div>
+
+  <div data-testid="cellInnerDiv">
+    <article data-testid="tweet">
+      <div data-testid="User-Name">
+        <a href="/brokenmarkup"><span>Broken Markup</span></a>
+        <a href="/brokenmarkup"><span>@brokenmarkup</span></a>
+      </div>
+      <div data-testid="tweetText" lang="en"><span>This article has no permalink or time element.</span></div>
+    </article>
+  </div>
+</main>
+</body>
+</html>

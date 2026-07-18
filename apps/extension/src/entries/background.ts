@@ -1,4 +1,4 @@
-import type { ArticleCapture, SaveRequest } from '@dogear/shared';
+import type { ArticleCapture, SaveRequest, ThreadCapture } from '@dogear/shared';
 import { flashSaved, pumpQueue, queue, registerQueueAlarm, updateBadge } from '../lib/chrome-queue';
 
 /**
@@ -23,9 +23,24 @@ chrome.runtime.onStartup.addListener(() => {
   void pumpQueue();
 });
 
-async function capturePage(tabId: number): Promise<void> {
+/** Tweet-detail pages on x.com/twitter.com get thread capture; everything else gets article capture. */
+function isTweetDetailUrl(url: string | undefined): boolean {
+  if (!url) return false;
   try {
-    await chrome.scripting.executeScript({ target: { tabId }, files: ['capture-article.js'] });
+    const u = new URL(url);
+    return (
+      ['x.com', 'twitter.com', 'www.x.com', 'www.twitter.com'].includes(u.hostname) &&
+      /\/status(?:es)?\/\d+/.test(u.pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function capturePage(tabId: number, url?: string): Promise<void> {
+  const script = isTweetDetailUrl(url) ? 'capture-thread.js' : 'capture-article.js';
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: [script] });
   } catch (err) {
     console.error('Dogear: could not inject capture script', err);
     await chrome.action.setBadgeText({ text: '✗' });
@@ -68,13 +83,56 @@ interface ExtractedMessage {
   };
 }
 
+interface ThreadMessage {
+  type: 'dogear-thread-extracted';
+  result:
+    | { ok: false; error: string }
+    | {
+        ok: true;
+        rootTweetId: string;
+        tweets: ThreadCapture['tweets'];
+        url: string;
+        captureWarnings: string[];
+      };
+}
+
 interface OptionsMessage {
   type: 'dogear-queue-list' | 'dogear-queue-retry' | 'dogear-queue-remove' | 'dogear-queue-pump';
   id?: string;
 }
 
 chrome.runtime.onMessage.addListener(
-  (message: ExtractedMessage | OptionsMessage, _sender, sendResponse: (r: unknown) => void) => {
+  (message: ExtractedMessage | ThreadMessage | OptionsMessage, _sender, sendResponse: (r: unknown) => void) => {
+    if (message.type === 'dogear-thread-extracted') {
+      void (async () => {
+        const r = message.result;
+        if (!r.ok) {
+          console.warn('Dogear: thread capture failed:', r.error);
+          await chrome.action.setBadgeText({ text: '✗' });
+          await chrome.action.setBadgeBackgroundColor({ color: '#b91c1c' });
+          await chrome.action.setTitle({ title: `Dogear: thread capture failed — ${r.error}` });
+          return;
+        }
+        const payload: ThreadCapture = {
+          type: 'thread',
+          idempotencyKey: crypto.randomUUID(),
+          rootTweetId: r.rootTweetId,
+          tweets: r.tweets,
+          url: r.url,
+          captureWarnings: r.captureWarnings,
+        };
+        await enqueueAndPump({
+          id: crypto.randomUUID(),
+          kind: 'capture',
+          payload,
+          createdAt: Date.now(),
+          label: `Thread ${r.rootTweetId} (${r.tweets.length} tweets)`,
+        });
+      })();
+      sendResponse({ ok: true });
+      return false;
+    }
+
     if (message.type === 'dogear-article-extracted') {
       void (async () => {
         const r = message.result;
@@ -141,11 +199,11 @@ chrome.runtime.onMessage.addListener(
 );
 
 chrome.action.onClicked.addListener((tab) => {
-  if (tab.id !== undefined) void capturePage(tab.id);
+  if (tab.id !== undefined) void capturePage(tab.id, tab.url);
 });
 
 chrome.commands.onCommand.addListener((command, tab) => {
-  if (command === 'save-page' && tab?.id !== undefined) void capturePage(tab.id);
+  if (command === 'save-page' && tab?.id !== undefined) void capturePage(tab.id, tab?.url);
 });
 
 chrome.contextMenus.onClicked.addListener((info, tab) => {
@@ -153,7 +211,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     case 'save-page':
     case 'save-selection':
       // Selection capture stores the current article plus the plain selection text.
-      if (tab?.id !== undefined) void capturePage(tab.id);
+      if (tab?.id !== undefined) void capturePage(tab.id, tab.url);
       break;
     case 'save-link':
       // No live DOM for an unopened link — server-side /api/save fallback.

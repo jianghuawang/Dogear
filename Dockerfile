@@ -22,7 +22,7 @@ COPY apps/web apps/web
 RUN pnpm --filter @dogear/server build && pnpm --filter @dogear/web build
 
 # Produce a pruned production deployment of the server package.
-RUN pnpm --filter @dogear/server --prod deploy /deploy/server
+RUN pnpm --filter @dogear/server --prod deploy --legacy /deploy/server
 
 FROM node:20-slim AS runtime
 ENV NODE_ENV=production \

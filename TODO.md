@@ -104,24 +104,24 @@ prompt for this run). Read it before resuming.
       w/ manual retry, badge states (saved/queued/auth error/permanent error).
 - [x] Queue unit tests (fake storage/clock). COMMIT TIER 3.
 
-## Tier 4 — Threads (req 4, 9) — differentiator
+## Tier 4 — Threads (req 4, 9) — differentiator [DONE]
 
-- [ ] selectors.ts: ALL X selectors, fallback chains, null-safe, documented as
+- [x] selectors.ts: ALL X selectors, fallback chains, null-safe, documented as
       the single fix-it file.
-- [ ] Pure extraction fns (rootElement) => Tweet | ExtractionError; never emit
+- [x] Pure extraction fns (rootElement) => Tweet | ExtractionError; never emit
       empty tweet on missing required fields.
-- [ ] Thread page capture: root tweet, auto-scroll w/ incremental retention
+- [x] Thread page capture: root tweet, auto-scroll w/ incremental retention
       (virtualized DOM), same-author chain only, exclude replies/promos/dupes,
       stop at 50 / cancel / N no-progress scrolls, partial-capture warning.
-- [ ] POST /api/captures thread payload {rootTweetId, tweets, url, captureWarnings}.
-- [ ] Server thread ingestion: dedupe by root tweet ID per user, store tweets
+- [x] POST /api/captures thread payload {rootTweetId, tweets, url, captureWarnings}.
+- [x] Server thread ingestion: dedupe by root tweet ID per user, store tweets
       + entities + media (archive avatars/images via same pipeline).
-- [ ] Fixtures: (1) static tweet HTML → happy-dom extraction tests;
+- [x] Fixtures: (1) static tweet HTML → happy-dom extraction tests;
       (2) captured-thread JSON → server ingestion tests. Cover missing metrics,
       quoted tweets, Unicode, expanded links, absent nodes, extraction errors.
-- [ ] Thread reader UI: native design, entities as safe links, image grid +
+- [x] Thread reader UI: native design, entities as safe links, image grid +
       lightbox, quoted cards, timestamps, optional metrics, View Original on X.
-- [ ] README note: fixtures ≠ live-X compatibility proof. COMMIT TIER 4.
+- [x] README note: fixtures ≠ live-X compatibility proof. COMMIT TIER 4.
 
 ## Tier 5 — Annotations (req 10, highlight/note parts)
 

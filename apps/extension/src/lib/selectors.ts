@@ -1,0 +1,181 @@
+/**
+ * ─────────────────────────────────────────────────────────────────────────
+ *  selectors.ts — THE single fix-it file for X (Twitter) DOM changes.
+ * ─────────────────────────────────────────────────────────────────────────
+ *
+ * ALL X DOM selectors and DOM queries used by thread capture and bookmarks
+ * import live HERE and only here. When X changes its markup, fix this file:
+ *
+ *  1. Open a tweet detail page, inspect the failing element.
+ *  2. Update the selector chain below (first match wins — append new
+ *     selectors at the FRONT, keep old ones as fallbacks).
+ *  3. Re-run `pnpm vitest run apps/extension` — the static HTML fixture in
+ *     test/fixtures/tweet-page.html guards against regressions in the
+ *     extraction logic itself (it does NOT prove live-X compatibility).
+ *
+ * Every query helper is defensive: it returns null instead of throwing when
+ * a node is absent, and callers must handle null.
+ */
+
+export type ElementLike = Element;
+
+/** Try a list of CSS selectors in order; first hit wins. */
+function first(root: ParentNode, selectors: string[]): Element | null {
+  for (const sel of selectors) {
+    try {
+      const el = root.querySelector(sel);
+      if (el) return el;
+    } catch {
+      // invalid selector in an older fallback — skip
+    }
+  }
+  return null;
+}
+
+function all(root: ParentNode, selectors: string[]): Element[] {
+  for (const sel of selectors) {
+    try {
+      const els = Array.from(root.querySelectorAll(sel));
+      if (els.length > 0) return els;
+    } catch {
+      // skip invalid selector
+    }
+  }
+  return [];
+}
+
+// ── Timeline / page structure ───────────────────────────────────────────
+
+export const TWEET_ARTICLE_SELECTORS = ['article[data-testid="tweet"]', 'article[role="article"]'];
+
+/** All tweet articles currently in the (virtualized) DOM, in DOM order. */
+export function queryTweetArticles(root: ParentNode): Element[] {
+  return all(root, TWEET_ARTICLE_SELECTORS);
+}
+
+/** The timeline cell wrapping a tweet article (used for DOM-order context). */
+export function closestTimelineCell(article: Element): Element | null {
+  return article.closest('[data-testid="cellInnerDiv"]') ?? article.parentElement;
+}
+
+// ── Per-tweet fields (call with a tweet <article> as root) ──────────────
+//
+// Every field helper accepts an optional `exclude` subtree (the quoted-tweet
+// container): quoted tweets embed their own permalink/time/User-Name nodes,
+// which must never be mistaken for the outer tweet's fields.
+
+function firstOutside(root: ParentNode, selectors: string[], exclude: Element | null): Element | null {
+  for (const sel of selectors) {
+    try {
+      for (const el of Array.from(root.querySelectorAll(sel))) {
+        if (exclude?.contains(el)) continue;
+        return el;
+      }
+    } catch {
+      // invalid selector in an older fallback — skip
+    }
+  }
+  return null;
+}
+
+export function queryTweetText(article: ParentNode, exclude: Element | null = null): Element | null {
+  return firstOutside(article, ['div[data-testid="tweetText"]', '[data-testid="tweetText"]', 'div[lang]'], exclude);
+}
+
+export function queryUserName(article: ParentNode, exclude: Element | null = null): Element | null {
+  return firstOutside(article, ['div[data-testid="User-Name"]', '[data-testid="User-Name"]'], exclude);
+}
+
+export function queryAvatarImage(article: ParentNode, exclude: Element | null = null): HTMLImageElement | null {
+  const el = firstOutside(
+    article,
+    ['div[data-testid^="UserAvatar-Container"] img', '[data-testid="Tweet-User-Avatar"] img', 'img[src*="profile_images"]'],
+    exclude
+  );
+  return (el as HTMLImageElement) ?? null;
+}
+
+/** The permalink <a> containing the tweet's <time> element. */
+export function queryPermalinkAnchor(article: ParentNode, exclude: Element | null = null): HTMLAnchorElement | null {
+  const anchors = all(article, ['a[href*="/status/"]']).filter((a) => !exclude?.contains(a));
+  for (const a of anchors) {
+    if (a.querySelector('time')) return a as HTMLAnchorElement;
+  }
+  return (anchors[0] as HTMLAnchorElement) ?? null;
+}
+
+export function queryTime(article: ParentNode, exclude: Element | null = null): Element | null {
+  return firstOutside(article, ['a[href*="/status/"] time', 'time[datetime]', 'time'], exclude);
+}
+
+export function queryPhotos(article: ParentNode): HTMLImageElement[] {
+  return all(article, ['div[data-testid="tweetPhoto"] img', '[data-testid="tweetPhoto"] img']).filter(
+    (el): el is HTMLImageElement => el.tagName === 'IMG'
+  );
+}
+
+export function queryVideoPoster(article: ParentNode): string | null {
+  const video = first(article, ['video[poster]', '[data-testid="videoPlayer"] video']);
+  const poster = video?.getAttribute('poster');
+  return poster && poster.length > 0 ? poster : null;
+}
+
+/**
+ * Quoted tweet container. X renders quoted tweets as a nested bordered
+ * region inside the outer tweet; it contains its own User-Name + tweetText.
+ */
+export function queryQuotedTweetContainer(article: Element): Element | null {
+  const text = queryTweetText(article);
+  const candidates = all(article, [
+    'div[aria-labelledby] div[role="link"][tabindex="0"]',
+    'div[role="link"][tabindex="0"]',
+  ]);
+  for (const c of candidates) {
+    if (text && c.contains(text)) continue; // that's the outer text region
+    if (queryTweetText(c) && queryUserName(c)) return c;
+  }
+  return null;
+}
+
+// ── Metrics (optional; NEVER used as identity) ──────────────────────────
+
+export function queryLikeCount(article: ParentNode): string | null {
+  const el = first(article, ['button[data-testid="like"]', 'button[data-testid="unlike"]', '[data-testid="like"]']);
+  return el?.getAttribute('aria-label') ?? null;
+}
+
+export function queryRetweetCount(article: ParentNode): string | null {
+  const el = first(article, ['button[data-testid="retweet"]', 'button[data-testid="unretweet"]', '[data-testid="retweet"]']);
+  return el?.getAttribute('aria-label') ?? null;
+}
+
+// ── Exclusion signals ────────────────────────────────────────────────────
+
+/** Promoted/ad tweets: exclude entirely. */
+export function isPromoted(article: Element): boolean {
+  if (first(article, ['[data-testid="placementTracking"]'])) return true;
+  const ctx = first(article, ['[data-testid="socialContext"]']);
+  const txt = ctx?.textContent?.toLowerCase() ?? '';
+  if (/promoted|ad\b|anzeige|推广/.test(txt)) return true;
+  // Fallback: bare "Promoted"/"Ad" span at the tweet footer.
+  for (const span of Array.from(article.querySelectorAll('span'))) {
+    const t = span.textContent?.trim();
+    if (t === 'Promoted' || t === 'Ad') return true;
+  }
+  return false;
+}
+
+/** "Discover more" / related-tweets section header cells break the thread. */
+export function isSectionBreakCell(cell: Element): boolean {
+  const heading = first(cell, ['h2', '[role="heading"]']);
+  const t = heading?.textContent?.toLowerCase() ?? '';
+  return /discover more|more replies|相关|发现更多/.test(t);
+}
+
+// ── Bookmarks page (requirement 5) ──────────────────────────────────────
+
+export const BOOKMARKS_TIMELINE_SELECTORS = ['div[aria-label*="Bookmarks"]', 'main[role="main"]', 'main'];
+
+export function queryBookmarksTimeline(root: ParentNode): Element | null {
+  return first(root, BOOKMARKS_TIMELINE_SELECTORS);
+}
