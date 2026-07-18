@@ -53,6 +53,19 @@ export function queryTweetArticles(root: ParentNode): Element[] {
   return all(root, TWEET_ARTICLE_SELECTORS);
 }
 
+/** The tweet <article> containing an arbitrary element (e.g. a right-click target). */
+export function closestTweetArticle(el: Element): Element | null {
+  for (const sel of TWEET_ARTICLE_SELECTORS) {
+    try {
+      const hit = el.closest(sel);
+      if (hit) return hit;
+    } catch {
+      // invalid selector fallback — skip
+    }
+  }
+  return null;
+}
+
 /** The timeline cell wrapping a tweet article (used for DOM-order context). */
 export function closestTimelineCell(article: Element): Element | null {
   return article.closest('[data-testid="cellInnerDiv"]') ?? article.parentElement;

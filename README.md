@@ -132,7 +132,9 @@ pnpm --filter @dogear/extension build
 
 **Using it**: toolbar button or `Cmd/Ctrl+Shift+S` saves the page (on an X
 tweet page it captures the whole thread); right-click menus save page, link
-(server-side fetch), or selection. On `x.com/i/bookmarks` a floating
+(server-side fetch), or selection. On x.com, right-clicking any tweet
+adds **Save Tweet to Dogear** — saves that single tweet from the timeline,
+search, or a profile without opening it. On `x.com/i/bookmarks` a floating
 **Import to Dogear** button bulk-imports your bookmarks with progress counts,
 cancel, and resume.
 

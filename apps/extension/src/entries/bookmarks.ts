@@ -1,6 +1,6 @@
 import type { CapturedTweet, ThreadCapture } from '@dogear/shared';
 import { extractTweet } from '../lib/extract-tweet';
-import { queryTweetArticles } from '../lib/selectors';
+import { closestTweetArticle, queryTweetArticles } from '../lib/selectors';
 
 /**
  * X bookmarks import (requirement 5). Content script on x.com / twitter.com;
@@ -48,21 +48,37 @@ async function fetchKnownIds(): Promise<Set<string>> {
   return new Set(ids ?? []);
 }
 
+/** Last upload/preflight error, surfaced on the panel so failures are diagnosable. */
+let lastError: string | null = null;
+
 /** Returns per-capture success aligned with `captures`. Bounded retry. */
 async function uploadBatch(captures: ThreadCapture[], signal: AbortSignal): Promise<boolean[]> {
   for (let attempt = 0; attempt < MAX_BATCH_RETRIES; attempt++) {
     if (signal.aborted) return captures.map(() => false);
     if (attempt > 0) await new Promise((r) => setTimeout(r, 1500 * 2 ** attempt));
     const res = (await chrome.runtime.sendMessage({ type: 'dogear-bookmark-batch', captures })) as
-      | { ok: boolean; results?: Array<{ ok: boolean }>; retryable?: boolean; error?: string }
+      | { ok: boolean; results?: Array<{ ok: boolean; error?: string }>; retryable?: boolean; error?: string }
       | null;
     if (res?.ok && res.results && res.results.length === captures.length) {
+      const firstItemError = res.results.find((r) => !r.ok)?.error;
+      if (firstItemError) lastError = firstItemError;
       return res.results.map((r) => r.ok);
     }
+    lastError = res?.error ?? 'No response from the extension background worker';
+    console.warn('Dogear bookmarks: batch upload failed:', lastError);
     if (res && !res.retryable) break; // permanent (auth/validation): do not spin
   }
   // A failed batch is NEVER marked imported.
   return captures.map(() => false);
+}
+
+/** Verify server + token before scrolling; failures abort with a clear reason. */
+async function preflight(): Promise<string | null> {
+  const res = (await chrome.runtime.sendMessage({ type: 'dogear-preflight' })) as
+    | { ok: boolean; error?: string }
+    | null;
+  if (!res) return 'The extension background worker did not respond — reload the extension.';
+  return res.ok ? null : (res.error ?? 'Server check failed');
 }
 
 function tweetToCapture(tweet: CapturedTweet): ThreadCapture {
@@ -129,6 +145,13 @@ async function runImport(): Promise<void> {
   panel.onCancel(() => controller.abort());
 
   try {
+    lastError = null;
+    panel.update(await loadProgress(), 'Checking server connection…');
+    const preflightError = await preflight();
+    if (preflightError) {
+      panel.done(`Cannot import: ${preflightError}`);
+      return;
+    }
     const progress = await loadProgress();
     // `done` = durably completed (saved or known-skipped); failed ids are NOT
     // in `done`, so a re-run resumes and retries them.
@@ -194,7 +217,7 @@ async function runImport(): Promise<void> {
       controller.signal.aborted
         ? 'Import cancelled — progress kept; run again to resume.'
         : progress.failed > 0
-          ? 'Import finished with failures — failed items were NOT marked imported; run again to retry.'
+          ? `Import finished with failures — failed items were NOT marked imported; run again to retry.${lastError ? ` Last error: ${lastError}` : ''}`
           : 'Import complete.'
     );
   } catch (err) {
@@ -220,6 +243,68 @@ function mountButton(): void {
   btn.addEventListener('click', () => void runImport());
   document.body.appendChild(btn);
 }
+
+// ---------------------------------------------------------------------------
+// Save ANY tweet: right-click a tweet anywhere on X → "Save Tweet to Dogear".
+// The background context-menu click cannot see the DOM, so the content script
+// remembers the last right-clicked element and extracts the enclosing tweet.
+// ---------------------------------------------------------------------------
+
+let lastContextTarget: Element | null = null;
+document.addEventListener(
+  'contextmenu',
+  (e) => {
+    lastContextTarget = e.target instanceof Element ? e.target : null;
+  },
+  true
+);
+
+function toast(text: string, ok: boolean): void {
+  const el = document.createElement('div');
+  el.setAttribute('role', 'status');
+  el.textContent = text;
+  el.style.cssText =
+    'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:2147483647;' +
+    `background:${ok ? '#166534' : '#b91c1c'};color:#fff;padding:10px 18px;border-radius:999px;` +
+    'font:600 13px system-ui;box-shadow:0 4px 14px rgba(0,0,0,.35)';
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+
+chrome.runtime.onMessage.addListener((message: { type?: string }, _sender, sendResponse) => {
+  if (message.type !== 'dogear-save-tweet-here') return;
+  const article = lastContextTarget ? closestTweetArticle(lastContextTarget) : null;
+  if (!article) {
+    toast('Dogear: right-click directly on a tweet to save it', false);
+    sendResponse({ ok: false });
+    return;
+  }
+  const result = extractTweet(article);
+  if (!result.ok) {
+    toast(`Dogear: could not read this tweet (${result.error.field}) — X markup may have changed`, false);
+    sendResponse({ ok: false });
+    return;
+  }
+  void chrome.runtime
+    .sendMessage({
+      type: 'dogear-thread-extracted',
+      result: {
+        ok: true,
+        rootTweetId: result.tweet.tweetId,
+        tweets: [result.tweet],
+        url: result.tweet.permalink,
+        captureWarnings: [],
+      },
+    })
+    .then((res: { ok?: boolean; saved?: boolean; status?: string; error?: string | null } | undefined) => {
+      if (res?.saved) toast(`Dogear: saved tweet by @${result.tweet.authorHandle} ✓`, true);
+      else if (res?.status === 'auth-error') toast(`Dogear: not saved — ${res.error ?? 'authentication failed'}. Open extension Options.`, false);
+      else if (res?.status === 'permanent-error') toast(`Dogear: not saved — ${res.error ?? 'rejected by server'}. See Options → queue.`, false);
+      else if (res?.ok) toast('Dogear: tweet queued — will retry until the server confirms', true);
+      else toast('Dogear: capture failed — check the extension badge/options', false);
+    });
+  sendResponse({ ok: true });
+});
 
 // X is a SPA: watch for client-side navigation without duplicating the control.
 mountButton();

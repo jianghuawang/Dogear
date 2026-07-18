@@ -14,6 +14,13 @@ chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.create({ id: 'save-page', title: 'Save Page to Dogear', contexts: ['page'] });
   chrome.contextMenus.create({ id: 'save-link', title: 'Save Link to Dogear', contexts: ['link'] });
   chrome.contextMenus.create({ id: 'save-selection', title: 'Save Selection to Dogear', contexts: ['selection'] });
+  // Save an individual tweet from anywhere on X (timeline, search, profile).
+  chrome.contextMenus.create({
+    id: 'save-tweet',
+    title: 'Save Tweet to Dogear',
+    contexts: ['all'],
+    documentUrlPatterns: ['https://x.com/*', 'https://twitter.com/*'],
+  });
   void queue.list().then(updateBadge);
   void pumpQueue();
 });
@@ -103,8 +110,30 @@ interface OptionsMessage {
 }
 
 interface BookmarksMessage {
-  type: 'dogear-known-tweets' | 'dogear-bookmark-batch';
+  type: 'dogear-known-tweets' | 'dogear-bookmark-batch' | 'dogear-preflight';
   captures?: ThreadCapture[];
+}
+
+/** Pre-flight for imports: verify server reachability and token validity with clear errors. */
+async function preflightCheck(): Promise<{ ok: boolean; error?: string }> {
+  const settings = await loadSettings();
+  if (!settings.serverUrl || !settings.token) {
+    return { ok: false, error: 'Extension is not configured — open Options and set server URL + token.' };
+  }
+  try {
+    const health = await fetch(`${settings.serverUrl}/api/health`);
+    if (!health.ok) return { ok: false, error: `Server responded HTTP ${health.status} at ${settings.serverUrl}/api/health.` };
+  } catch {
+    return { ok: false, error: `Cannot reach ${settings.serverUrl} — is the Dogear server running? (Options → Test Connection)` };
+  }
+  const me = await fetch(`${settings.serverUrl}/api/auth/me`, {
+    headers: { Authorization: `Bearer ${settings.token}` },
+  }).catch(() => null);
+  if (!me || me.status === 401 || me.status === 403) {
+    return { ok: false, error: 'API token was rejected — create a fresh token in Dogear → Settings and re-pair.' };
+  }
+  if (!me.ok) return { ok: false, error: `Unexpected server response (HTTP ${me.status}).` };
+  return { ok: true };
 }
 
 /** Fetch all known tweet ids for this user from the paginated endpoint. */
@@ -147,14 +176,31 @@ async function uploadBookmarkBatch(
   }
   if (!res.ok) {
     const retryable = res.status === 429 || res.status >= 500;
-    return { ok: false, retryable, error: `HTTP ${res.status}` };
+    let detail = '';
+    try {
+      const errBody = (await res.json()) as { error?: { message?: string } };
+      detail = errBody.error?.message ?? '';
+    } catch {
+      detail = '';
+    }
+    const hint =
+      res.status === 404
+        ? ' (the server looks older than this extension — rebuild/redeploy Dogear)'
+        : res.status === 401 || res.status === 403
+          ? ' (token rejected — re-pair in Options)'
+          : '';
+    return { ok: false, retryable, error: `HTTP ${res.status}${detail ? `: ${detail}` : ''}${hint}` };
   }
-  const body = (await res.json()) as { results: Array<{ ok: boolean }> };
+  const body = (await res.json()) as { results: Array<{ ok: boolean; error?: string }> };
   return { ok: true, results: body.results };
 }
 
 chrome.runtime.onMessage.addListener(
   (message: ExtractedMessage | ThreadMessage | OptionsMessage | BookmarksMessage, _sender, sendResponse: (r: unknown) => void) => {
+    if (message.type === 'dogear-preflight') {
+      void preflightCheck().then(sendResponse);
+      return true;
+    }
     if (message.type === 'dogear-known-tweets') {
       void fetchAllKnownTweetIds().then(sendResponse);
       return true;
@@ -172,6 +218,7 @@ chrome.runtime.onMessage.addListener(
           await chrome.action.setBadgeText({ text: '✗' });
           await chrome.action.setBadgeBackgroundColor({ color: '#b91c1c' });
           await chrome.action.setTitle({ title: `Dogear: thread capture failed — ${r.error}` });
+          sendResponse({ ok: false });
           return;
         }
         const payload: ThreadCapture = {
@@ -182,16 +229,25 @@ chrome.runtime.onMessage.addListener(
           url: r.url,
           captureWarnings: r.captureWarnings,
         };
+        const opId = crypto.randomUUID();
         await enqueueAndPump({
-          id: crypto.randomUUID(),
+          id: opId,
           kind: 'capture',
           payload,
           createdAt: Date.now(),
           label: `Thread ${r.rootTweetId} (${r.tweets.length} tweets)`,
         });
+        // saved=true only after the server acknowledged (op left the queue).
+        const remaining = await queue.list();
+        const op = remaining.find((o) => o.id === opId);
+        sendResponse({
+          ok: true,
+          saved: !op,
+          status: op?.status ?? 'saved',
+          error: op?.lastError ?? null,
+        });
       })();
-      sendResponse({ ok: true });
-      return false;
+      return true;
     }
 
     if (message.type === 'dogear-article-extracted') {
@@ -277,6 +333,16 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
     case 'save-link':
       // No live DOM for an unopened link — server-side /api/save fallback.
       if (info.linkUrl) void saveLink(info.linkUrl);
+      break;
+    case 'save-tweet':
+      // The content script remembers the right-clicked element and extracts
+      // the enclosing tweet; it reports queued/saved via an in-page toast.
+      if (tab?.id !== undefined) {
+        void chrome.tabs.sendMessage(tab.id, { type: 'dogear-save-tweet-here' }).catch(() => {
+          void chrome.action.setBadgeText({ text: '✗' });
+          void chrome.action.setTitle({ title: 'Dogear: reload the X tab to enable tweet saving' });
+        });
+      }
       break;
   }
 });
