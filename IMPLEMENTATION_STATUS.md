@@ -9,7 +9,7 @@
 |---|-------------|--------|-------|
 | 1 | Repository, runtime, and deployment | COMPLETE | Monorepo, Docker (image build verification pending), compose, Caddy example, Makefile; server+seed+SPA exercised |
 | 2 | Authentication, ownership, and API behavior | COMPLETE | Argon2id, hashed sessions/tokens, one-time reveal, Origin check, throttling, idempotent capture, canonical URL — all tested |
-| 3 | Chrome extension: article and link capture | NOT STARTED | |
+| 3 | Chrome extension: article and link capture | COMPLETE | Durable queue (10 unit tests), options+Test Connection, E2E-verified in real Chromium (inject → Readability on live DOM → queue → server ack → searchable) |
 | 4 | Chrome extension: Twitter/X thread capture | NOT STARTED | |
 | 5 | Chrome extension: X bookmarks import | NOT STARTED | |
 | 6 | Server ingestion, sanitization, archiving, remote fetching | COMPLETE | /api/save + /api/captures, sanitizer, SSRF fetcher, image archiving, asset auth — fixture-tested (live fetch blocked by fake-IP DNS on dev box, see D-007) |

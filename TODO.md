@@ -89,20 +89,20 @@ prompt for this run). Read it before resuming.
 - [x] Reading progress: debounced sync, block anchor + % fallback, restore.
 - [x] Exercise primary journey in browser. COMMIT TIER 2.
 
-## Tier 3 — Extension article capture (req 3)
+## Tier 3 — Extension article capture (req 3) [DONE]
 
-- [ ] MV3 manifest: action, Cmd/Ctrl+Shift+S, context menus (page/link/
+- [x] MV3 manifest: action, Cmd/Ctrl+Shift+S, context menus (page/link/
       selection), activeTab+scripting, fixed hosts only x.com/twitter.com,
       *://*/* in optional_host_permissions only.
-- [ ] Readability on cloned live DOM; POST /api/captures article payload.
-- [ ] Save Link → POST /api/save fallback. Selection capture.
-- [ ] Options page: normalized server URL, token in extension storage, Test
+- [x] Readability on cloned live DOM; POST /api/captures article payload.
+- [x] Save Link → POST /api/save fallback. Selection capture.
+- [x] Options page: normalized server URL, token in extension storage, Test
       Connection (requests origin permission; useful errors).
-- [ ] Durable queue in chrome.storage.local: stable UUID before first request,
+- [x] Durable queue in chrome.storage.local: stable UUID before first request,
       unlimitedStorage, no success until server ack, capped exp backoff +
       jitter across restarts, delete only after ack, permanent-failure bucket
       w/ manual retry, badge states (saved/queued/auth error/permanent error).
-- [ ] Queue unit tests (fake storage/clock). COMMIT TIER 3.
+- [x] Queue unit tests (fake storage/clock). COMMIT TIER 3.
 
 ## Tier 4 — Threads (req 4, 9) — differentiator
 
