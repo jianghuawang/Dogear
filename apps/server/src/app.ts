@@ -11,6 +11,7 @@ import { authRoutes } from './http/routes-auth';
 import { captureRoutes } from './http/routes-capture';
 import { itemRoutes } from './http/routes-items';
 import { assetRoutes } from './http/routes-assets';
+import { settingsRoutes } from './http/routes-settings';
 
 const VERSION = '0.1.0';
 
@@ -51,6 +52,7 @@ export function createApp(db: Db, config: Config, logger: Logger): Hono<AppEnv> 
   app.route('/api', captureRoutes);
   app.route('/api', itemRoutes);
   app.route('/api', assetRoutes);
+  app.route('/api', settingsRoutes);
 
   // Unknown API routes are 404 JSON — never the SPA fallback (requirement 1).
   app.all('/api/*', (c) =>

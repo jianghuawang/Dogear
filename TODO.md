@@ -73,21 +73,21 @@ prompt for this run). Read it before resuming.
 - [x] Exercise: fresh DB → create owner → create token → save real article via
       curl → fetch back → restart → still there. COMMIT TIER 1.
 
-## Tier 2 — Core reader (req 7, 8)
+## Tier 2 — Core reader (req 7, 8) [DONE]
 
-- [ ] Web shell: TanStack Router routes (login, first-run, library, reader,
+- [x] Web shell: TanStack Router routes (login, first-run, library, reader,
       settings), Query client, Tailwind, dark/light/system themes.
-- [ ] Library: sidebar (Inbox/Archive/Favorites/Tags + user counts), All/
+- [x] Library: sidebar (Inbox/Archive/Favorites/Tags + user counts), All/
       Articles/Threads filter, rows (thumbnail, title, site/handle, saved time,
       read-time, progress bar), cursor pagination, stable query keys.
-- [ ] FTS search endpoint (user-isolated, parameterized, safe snippets) +
+- [x] FTS search endpoint (user-isolated, parameterized, safe snippets) +
       Cmd/Ctrl+K palette that searches.
-- [ ] Shortcuts j/k/Enter/e/f/t/u; ignored while typing in inputs/modals.
-- [ ] Loading/empty/offline/error/retry states; a11y focus; 375/768/desktop.
-- [ ] Reader: sanitized HTML in isolated renderer, Paper/Sepia/Gray/Dark, Aa
+- [x] Shortcuts j/k/Enter/e/f/t/u; ignored while typing in inputs/modals.
+- [x] Loading/empty/offline/error/retry states; a11y focus; 375/768/desktop.
+- [x] Reader: sanitized HTML in isolated renderer, Paper/Sepia/Gray/Dark, Aa
       popover (font/size/line/measure persisted per user), Open Original.
-- [ ] Reading progress: debounced sync, block anchor + % fallback, restore.
-- [ ] Exercise primary journey in browser. COMMIT TIER 2.
+- [x] Reading progress: debounced sync, block anchor + % fallback, restore.
+- [x] Exercise primary journey in browser. COMMIT TIER 2.
 
 ## Tier 3 — Extension article capture (req 3)
 

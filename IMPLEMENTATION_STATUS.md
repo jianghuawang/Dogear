@@ -13,9 +13,9 @@
 | 4 | Chrome extension: Twitter/X thread capture | NOT STARTED | |
 | 5 | Chrome extension: X bookmarks import | NOT STARTED | |
 | 6 | Server ingestion, sanitization, archiving, remote fetching | COMPLETE | /api/save + /api/captures, sanitizer, SSRF fetcher, image archiving, asset auth — fixture-tested (live fetch blocked by fake-IP DNS on dev box, see D-007) |
-| 7 | Web library | NOT STARTED | |
-| 8 | Article reader | NOT STARTED | |
-| 9 | Thread reader | NOT STARTED | |
+| 7 | Web library | COMPLETE | Sidebar+counts, filters, rows, cursor pagination, FTS palette search, j/k/Enter/e/f/t/u, themes, states — exercised in browser |
+| 8 | Article reader | COMPLETE | 4 themes, Aa popover persisted server-side, progress sync+restore (block anchor + % fallback), Open Original — exercised in browser |
+| 9 | Thread reader | IN PROGRESS | Native renderer (entities, media grid, lightbox, quoted cards, metrics, View Original) working in browser; entity/Unicode tests land with tier 4 |
 | 10 | Highlights, notes, and quote cards | NOT STARTED | |
 | 11 | Translation | NOT STARTED | |
 | 12 | PWA and mobile MVP | NOT STARTED | |

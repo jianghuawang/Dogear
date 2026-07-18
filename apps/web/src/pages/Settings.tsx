@@ -1,0 +1,194 @@
+import React, { useState } from 'react';
+import type { AppTheme } from '@dogear/shared';
+import { useCreateToken, useRevokeToken, useSaveUrl, useTokens } from '../queries';
+import { setAppTheme, useAppTheme } from '../theme';
+import { ApiClientError } from '../api';
+import { cn } from '../util';
+
+function Section({ title, children }: { title: string; children: React.ReactNode }): React.ReactElement {
+  return (
+    <section className="rounded-xl border border-stone-200 bg-white p-5 dark:border-stone-700 dark:bg-stone-900">
+      <h2 className="mb-3 text-sm font-semibold text-stone-900 dark:text-stone-100">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+export function Settings(): React.ReactElement {
+  return (
+    <div className="mx-auto max-w-2xl space-y-4 p-4">
+      <h1 className="text-lg font-semibold text-stone-900 dark:text-stone-100">Settings</h1>
+      <ThemeSection />
+      <SaveUrlSection />
+      <TokensSection />
+    </div>
+  );
+}
+
+function ThemeSection(): React.ReactElement {
+  const theme = useAppTheme();
+  return (
+    <Section title="Appearance">
+      <div className="flex gap-2" role="radiogroup" aria-label="App theme">
+        {(['light', 'dark', 'system'] as AppTheme[]).map((t) => (
+          <button
+            key={t}
+            role="radio"
+            aria-checked={theme === t}
+            onClick={() => setAppTheme(t)}
+            className={cn(
+              'rounded-md border px-3 py-1.5 text-sm capitalize',
+              theme === t
+                ? 'border-amber-500 bg-amber-50 text-amber-900 dark:bg-amber-900/30 dark:text-amber-200'
+                : 'border-stone-300 text-stone-600 hover:bg-stone-100 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800'
+            )}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+function SaveUrlSection(): React.ReactElement {
+  const save = useSaveUrl();
+  const [url, setUrl] = useState('');
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  return (
+    <Section title="Save a URL">
+      <form
+        className="flex gap-2"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setMsg(null);
+          try {
+            const res = await save.mutateAsync(url);
+            setMsg({ ok: true, text: `Saved: ${res.title}` });
+            setUrl('');
+          } catch (err) {
+            setMsg({ ok: false, text: err instanceof ApiClientError ? err.message : 'Save failed' });
+          }
+        }}
+      >
+        <input
+          type="url"
+          required
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          placeholder="https://example.com/article"
+          aria-label="URL to save"
+          className="flex-1 rounded-md border border-stone-300 bg-transparent px-3 py-2 text-sm text-stone-900 dark:border-stone-600 dark:text-stone-100"
+        />
+        <button
+          type="submit"
+          disabled={save.isPending}
+          className="rounded-md bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-60"
+        >
+          {save.isPending ? 'Saving…' : 'Save'}
+        </button>
+      </form>
+      {msg ? (
+        <p role="status" className={cn('mt-2 text-xs', msg.ok ? 'text-green-700 dark:text-green-400' : 'text-red-600 dark:text-red-400')}>
+          {msg.text}
+        </p>
+      ) : null}
+      <BookmarkletHint />
+    </Section>
+  );
+}
+
+function BookmarkletHint(): React.ReactElement {
+  const code = `javascript:(function(){location.href='${window.location.origin}/save?url='+encodeURIComponent(location.href);})()`;
+  return (
+    <details className="mt-3 text-xs text-stone-500 dark:text-stone-400">
+      <summary className="cursor-pointer select-none">Bookmarklet</summary>
+      <p className="mt-2">
+        Drag this link to your bookmarks bar:{' '}
+        <a href={code} className="font-medium text-amber-700 underline dark:text-amber-400" onClick={(e) => e.preventDefault()}>
+          Save to Dogear
+        </a>
+      </p>
+      <p className="mt-1">It opens Dogear with the current page pre-filled for saving.</p>
+    </details>
+  );
+}
+
+function TokensSection(): React.ReactElement {
+  const tokens = useTokens();
+  const create = useCreateToken();
+  const revoke = useRevokeToken();
+  const [name, setName] = useState('');
+  const [freshToken, setFreshToken] = useState<string | null>(null);
+
+  return (
+    <Section title="API tokens">
+      <p className="mb-3 text-xs text-stone-500 dark:text-stone-400">
+        Tokens authenticate the Chrome extension and automations. A token is shown in full exactly once, at creation.
+      </p>
+      <form
+        className="flex gap-2"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const res = await create.mutateAsync(name || 'unnamed');
+          setFreshToken(res.token);
+          setName('');
+        }}
+      >
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Token name (e.g. laptop-chrome)"
+          aria-label="Token name"
+          required
+          className="flex-1 rounded-md border border-stone-300 bg-transparent px-3 py-2 text-sm text-stone-900 dark:border-stone-600 dark:text-stone-100"
+        />
+        <button type="submit" disabled={create.isPending} className="rounded-md bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-60">
+          Create
+        </button>
+      </form>
+
+      {freshToken ? (
+        <div className="mt-3 rounded-md border border-amber-400 bg-amber-50 p-3 dark:border-amber-600 dark:bg-amber-900/20" role="alert">
+          <p className="text-xs font-medium text-amber-900 dark:text-amber-200">
+            Copy this token now — it will not be shown again.
+          </p>
+          <div className="mt-1 flex items-center gap-2">
+            <code className="flex-1 break-all rounded bg-white px-2 py-1 text-xs dark:bg-stone-900">{freshToken}</code>
+            <button
+              type="button"
+              onClick={() => void navigator.clipboard.writeText(freshToken)}
+              className="rounded border border-amber-500 px-2 py-1 text-xs text-amber-800 dark:text-amber-200"
+            >
+              Copy
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      <ul className="mt-4 divide-y divide-stone-200 dark:divide-stone-700">
+        {(tokens.data?.tokens ?? []).map((t) => (
+          <li key={t.id} className="flex items-center justify-between py-2 text-sm">
+            <div>
+              <p className="font-medium text-stone-800 dark:text-stone-200">{t.name}</p>
+              <p className="text-xs text-stone-400">
+                {t.prefix}… · created {new Date(t.createdAt).toLocaleDateString()}
+                {t.lastUsedAt ? ` · last used ${new Date(t.lastUsedAt).toLocaleDateString()}` : ' · never used'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => revoke.mutate(t.id)}
+              className="rounded-md border border-red-300 px-2.5 py-1 text-xs text-red-600 hover:bg-red-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-900/20"
+            >
+              Revoke
+            </button>
+          </li>
+        ))}
+        {tokens.data && tokens.data.tokens.length === 0 ? (
+          <li className="py-2 text-xs text-stone-400">No tokens yet.</li>
+        ) : null}
+      </ul>
+    </Section>
+  );
+}
