@@ -185,6 +185,43 @@ export function isSectionBreakCell(cell: Element): boolean {
   return /discover more|more replies|相关|发现更多/.test(t);
 }
 
+/** All timeline cells in DOM order (used to find thread cursor cells). */
+export function queryTimelineCells(root: ParentNode): Element[] {
+  return all(root, ['[data-testid="cellInnerDiv"]']);
+}
+
+/**
+ * Long self-threads are COLLAPSED by X behind a mid-thread cursor cell
+ * ("Show more" / "显示更多" / "さらに表示"…) — scrolling alone never loads the
+ * middle of the thread; the cursor must be clicked. This must NEVER match
+ * "Show more replies" (or localized variants), which expands other people's
+ * replies instead.
+ */
+export function isThreadCursorCell(cell: Element): boolean {
+  if (cell.querySelector('article')) return false; // real tweets are never cursors
+  const btn = first(cell, ['button', '[role="button"]']);
+  const label = btn?.textContent?.trim().toLowerCase() ?? '';
+  if (!label || label.length > 40) return false;
+  // Negative guard: replies expanders are not thread cursors.
+  if (/repl|回复|回覆|返信|답글|antwort|répons|respuest/.test(label)) return false;
+  return /^(show more|show|show this thread|显示更多|顯示更多|显示此话题|さらに表示|더 ?보기|mehr anzeigen|voir plus|mostrar más)$/.test(label);
+}
+
+/** Find the first thread-cursor cell currently in the DOM. */
+export function queryFirstThreadCursorCell(root: ParentNode): Element | null {
+  for (const cell of queryTimelineCells(root)) {
+    if (isThreadCursorCell(cell)) return cell;
+  }
+  return null;
+}
+
+/** Find the first clickable thread-cursor button currently in the DOM. */
+export function queryThreadCursorButton(root: ParentNode): HTMLElement | null {
+  const cell = queryFirstThreadCursorCell(root);
+  if (!cell) return null;
+  return (first(cell, ['button', '[role="button"]']) as HTMLElement) ?? null;
+}
+
 // ── Bookmarks page (requirement 5) ──────────────────────────────────────
 
 export const BOOKMARKS_TIMELINE_SELECTORS = ['div[aria-label*="Bookmarks"]', 'main[role="main"]', 'main'];

@@ -1,6 +1,12 @@
 import { extractTweet } from '../lib/extract-tweet';
 import { chainTweets, feedChain, newChainState, type OrderedTweet } from '../lib/thread-chain';
-import { closestTimelineCell, isSectionBreakCell, queryTweetArticles } from '../lib/selectors';
+import {
+  closestTimelineCell,
+  isSectionBreakCell,
+  queryFirstThreadCursorCell,
+  queryThreadCursorButton,
+  queryTweetArticles,
+} from '../lib/selectors';
 
 /**
  * Thread capture content script (requirement 4). Injected on an x.com /
@@ -12,8 +18,9 @@ import { closestTimelineCell, isSectionBreakCell, queryTweetArticles } from '../
  */
 
 const MAX_TWEETS = 50;
-const MAX_IDLE_SCROLLS = 8; // documented stop condition
-const SCROLL_PAUSE_MS = 700;
+const MAX_IDLE_SCROLLS = 10; // documented stop condition
+const SCROLL_PAUSE_MS = 850;
+const MAX_CURSOR_CLICKS = 12; // "Show more" mid-thread cursors on long threads
 
 function rootTweetIdFromUrl(href: string): string | null {
   return href.match(/\/status(?:es)?\/(\d+)/)?.[1] ?? null;
@@ -58,8 +65,16 @@ function collectVisible(): { ordered: OrderedTweet[]; errors: number } {
   let errors = 0;
   let sectionBreakPending = false;
 
+  // Anything below an unexpanded "Show more" cursor is NOT part of the
+  // resolved chain yet (X collapses the middle of long threads; the replies
+  // rendered below the cursor must not terminate the chain prematurely).
+  const cursorCell = queryFirstThreadCursorCell(document);
+
   let prevCell: Element | null = null;
   for (const article of articles) {
+    if (cursorCell && cursorCell.compareDocumentPosition(article) & Node.DOCUMENT_POSITION_FOLLOWING) {
+      break; // this and all later tweets sit beyond the collapse point
+    }
     const cell = closestTimelineCell(article);
     // Check for section-break cells between the previous tweet's cell and this one.
     if (cell && prevCell && cell.parentElement === prevCell.parentElement) {
@@ -97,6 +112,7 @@ async function captureThread(): Promise<void> {
   const warnings: string[] = [];
   let extractionErrors = 0;
   let idleScrolls = 0;
+  let cursorClicks = 0;
   let cancelled = false;
 
   try {
@@ -112,6 +128,21 @@ async function captureThread(): Promise<void> {
 
       if (state.chainEnded && state.chain.size > 0) break;
       if (!state.rootSeen && idleScrolls > 2) break; // root never found — bail with error below
+
+      // Long threads: X collapses the middle behind a "Show more" cursor that
+      // scrolling never expands — click it (never "Show more replies").
+      if (state.rootSeen && !state.chainEnded && cursorClicks < MAX_CURSOR_CLICKS) {
+        const cursor = queryThreadCursorButton(document);
+        if (cursor) {
+          cursorClicks++;
+          pill.update(`Dogear: expanding thread… ${state.chain.size} tweet(s)`);
+          cursor.scrollIntoView({ block: 'center' });
+          cursor.click();
+          idleScrolls = 0; // a click is progress; give the network time
+          await new Promise((r) => setTimeout(r, SCROLL_PAUSE_MS + 500));
+          continue;
+        }
+      }
 
       idleScrolls = added > 0 ? 0 : idleScrolls + 1;
       window.scrollBy(0, Math.round(window.innerHeight * 0.85));
@@ -141,6 +172,9 @@ async function captureThread(): Promise<void> {
     );
   }
   if (extractionErrors > 0) warnings.push(`${extractionErrors} tweet(s) on the page could not be parsed and were skipped.`);
+  if (cursorClicks >= MAX_CURSOR_CLICKS) {
+    warnings.push(`Stopped after expanding ${MAX_CURSOR_CLICKS} "Show more" sections — the thread may continue on X.`);
+  }
 
   void chrome.runtime.sendMessage({
     type: 'dogear-thread-extracted',

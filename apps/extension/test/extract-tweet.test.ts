@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { CapturedTweet } from '@dogear/shared';
 import { extractTweet, extractTextAndEntities, parseMetric, tweetIdFromPermalink } from '../src/lib/extract-tweet';
 import { chainTweets, feedChain, newChainState, type OrderedTweet } from '../src/lib/thread-chain';
-import { isPromoted, isSectionBreakCell, queryTweetArticles } from '../src/lib/selectors';
+import { isPromoted, isSectionBreakCell, isThreadCursorCell, queryTweetArticles } from '../src/lib/selectors';
 
 const FIXTURE = fs.readFileSync(path.join(__dirname, 'fixtures', 'tweet-page.html'), 'utf8');
 
@@ -221,5 +221,29 @@ describe('helpers', () => {
     const { text, entities } = extractTextAndEntities(div);
     expect(text).toBe('see example.com/full-path');
     expect(entities[0]).toMatchObject({ kind: 'url', display: 'example.com/full-path', href: 'https://t.co/xyz' });
+  });
+});
+
+describe('thread cursor detection', () => {
+  function cell(inner: string): Element {
+    const div = document.createElement('div');
+    div.setAttribute('data-testid', 'cellInnerDiv');
+    div.innerHTML = inner;
+    return div;
+  }
+
+  it('matches mid-thread "Show more" cursors in several locales', () => {
+    expect(isThreadCursorCell(cell('<button><span>Show more</span></button>'))).toBe(true);
+    expect(isThreadCursorCell(cell('<div role="button"><span>显示更多</span></div>'))).toBe(true);
+    expect(isThreadCursorCell(cell('<button><span>さらに表示</span></button>'))).toBe(true);
+    expect(isThreadCursorCell(cell('<button><span>Show this thread</span></button>'))).toBe(true);
+  });
+
+  it('never matches reply expanders or cells containing tweets', () => {
+    expect(isThreadCursorCell(cell('<button><span>Show more replies</span></button>'))).toBe(false);
+    expect(isThreadCursorCell(cell('<button><span>显示更多回复</span></button>'))).toBe(false);
+    expect(isThreadCursorCell(cell('<button><span>Show probable spam</span></button>'))).toBe(false);
+    expect(isThreadCursorCell(cell('<article data-testid="tweet"></article><button><span>Show more</span></button>'))).toBe(false);
+    expect(isThreadCursorCell(cell('<div>no button here</div>'))).toBe(false);
   });
 });
