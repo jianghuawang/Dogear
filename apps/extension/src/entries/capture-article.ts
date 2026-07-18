@@ -56,4 +56,33 @@ function extract(): CaptureResult {
   }
 }
 
-void chrome.runtime.sendMessage({ type: 'dogear-article-extracted', result: extract() });
+function toast(text: string, ok: boolean): void {
+  try {
+    const el = document.createElement('div');
+    el.setAttribute('role', 'status');
+    el.textContent = text;
+    el.style.cssText =
+      'position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:2147483647;' +
+      `background:${ok ? '#166534' : '#b91c1c'};color:#fff;padding:10px 18px;border-radius:999px;` +
+      'font:600 13px system-ui;box-shadow:0 4px 14px rgba(0,0,0,.35)';
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 4000);
+  } catch {
+    // toast is best-effort; some pages may block DOM insertion
+  }
+}
+
+const extracted = extract();
+if (!extracted.ok) {
+  toast(`Dogear: could not extract an article from this page — ${extracted.error ?? 'no readable content'}`, false);
+}
+void chrome.runtime
+  .sendMessage({ type: 'dogear-article-extracted', result: extracted })
+  .then((res: { ok?: boolean; saved?: boolean; status?: string; error?: string | null } | undefined) => {
+    if (!extracted.ok) return; // already reported above
+    if (res?.saved) toast('Dogear: page saved ✓', true);
+    else if (res?.status === 'auth-error') toast(`Dogear: not saved — ${res.error ?? 'authentication failed'}. Open extension Options.`, false);
+    else if (res?.status === 'permanent-error') toast(`Dogear: not saved — ${res.error ?? 'rejected by server'}. See Options → queue.`, false);
+    else if (res?.ok) toast('Dogear: queued — will retry until the server confirms', true);
+    else toast('Dogear: capture failed — check the extension badge', false);
+  });

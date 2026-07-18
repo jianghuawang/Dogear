@@ -258,6 +258,7 @@ chrome.runtime.onMessage.addListener(
           await chrome.action.setBadgeText({ text: '✗' });
           await chrome.action.setBadgeBackgroundColor({ color: '#b91c1c' });
           await chrome.action.setTitle({ title: `Dogear: capture failed — ${r.error ?? 'no content'}` });
+          sendResponse({ ok: false, error: r.error ?? 'no content' });
           return;
         }
         const canonicalValid = r.canonicalURL && /^https?:\/\//i.test(r.canonicalURL) ? r.canonicalURL : null;
@@ -276,16 +277,19 @@ chrome.runtime.onMessage.addListener(
           leadImageURL: r.leadImageURL && /^https?:\/\//i.test(r.leadImageURL) ? r.leadImageURL : null,
           selectionText: r.selectionText ?? null,
         };
+        const opId = crypto.randomUUID();
         await enqueueAndPump({
-          id: crypto.randomUUID(),
+          id: opId,
           kind: 'capture',
           payload,
           createdAt: Date.now(),
           label: r.title,
         });
+        const remaining = await queue.list();
+        const op = remaining.find((o) => o.id === opId);
+        sendResponse({ ok: true, saved: !op, status: op?.status ?? 'saved', error: op?.lastError ?? null });
       })();
-      sendResponse({ ok: true });
-      return false;
+      return true;
     }
 
     // Options-page queue management.
