@@ -1,0 +1,25 @@
+{
+  "name": "@dogear/extension",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsx build.ts",
+    "dev": "tsx build.ts --watch"
+  },
+  "dependencies": {
+    "@dogear/shared": "workspace:*",
+    "@mozilla/readability": "^0.5.0",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.293",
+    "@types/node": "^22.20.1",
+    "esbuild": "^0.24.2",
+    "happy-dom": "^16.3.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

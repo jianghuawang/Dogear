@@ -1,0 +1,24 @@
+services:
+  dogear:
+    build: .
+    image: dogear:latest
+    restart: unless-stopped
+    ports:
+      - '3000:3000'
+    environment:
+      NODE_ENV: production
+      DATA_DIR: /data
+      ALLOW_SIGNUPS: 'false'
+      # Set to your public URL when behind a reverse proxy, e.g.
+      # PUBLIC_ORIGIN: https://dogear.example.com
+    volumes:
+      - dogear-data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+volumes:
+  dogear-data:

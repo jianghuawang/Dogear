@@ -34,3 +34,13 @@ Sequential index is display-order only.
 Per user request mid-run: `TODO.md` is maintained as a resumable checklist so
 another agent can continue if this run is cut short. It mirrors the tier plan
 and is updated as work completes.
+
+## D-007: SSRF test hook and fake-IP development environments
+`ssrfTestHooks.allowAddress` in `safe-fetch.ts` lets Vitest integration tests
+whitelist a loopback fixture server; it is honored only when `process.env.VITEST`
+is set, so production behavior is unconditional. Separately, the development
+machine used for this run resolves ALL hostnames to the 198.18.0.0/15 fake-IP
+pool (VPN in fake-ip DNS mode). The SSRF guard correctly refuses those
+addresses, which means live-article fetches cannot be exercised from this
+machine; fixture-backed equivalents are used and the live check is reported as
+unverified rather than passed.

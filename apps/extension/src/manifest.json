@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "Dogear",
+  "version": "0.1.0",
+  "description": "Save articles and X threads to your Dogear library.",
+  "minimum_chrome_version": "110",
+  "action": {
+    "default_title": "Save to Dogear"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_page": "options.html",
+  "permissions": ["activeTab", "scripting", "contextMenus", "storage", "unlimitedStorage", "alarms"],
+  "host_permissions": ["https://x.com/*", "https://twitter.com/*"],
+  "optional_host_permissions": ["*://*/*"],
+  "commands": {
+    "save-page": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+S",
+        "mac": "Command+Shift+S"
+      },
+      "description": "Save the current page to Dogear"
+    }
+  }
+}

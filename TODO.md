@@ -22,55 +22,55 @@ prompt for this run). Read it before resuming.
 
 - [x] git init (branch `main`)
 - [x] TODO.md (this file), IMPLEMENTATION_STATUS.md, DECISIONS.md, PLAN.md
-- [ ] .gitignore, .env.example, Makefile, root package.json + pnpm-workspace.yaml
-- [ ] packages/shared scaffold (Zod schemas + inferred types, shared enums)
-- [ ] apps/server scaffold (Hono, better-sqlite3 + FTS5, Drizzle)
-- [ ] apps/web scaffold (Vite, React, TS, Tailwind, TanStack Router/Query)
-- [ ] apps/extension scaffold (MV3, esbuild, @mozilla/readability)
-- [ ] Root scripts: `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm test` wired across workspaces (eslint flat config, vitest)
+- [x] .gitignore, .env.example, Makefile, root package.json + pnpm-workspace.yaml
+- [x] packages/shared scaffold (Zod schemas + inferred types, shared enums)
+- [x] apps/server scaffold (Hono, better-sqlite3 + FTS5, Drizzle)
+- [x] apps/web scaffold (placeholder UI; real app in tier 2) (Vite, React, TS, Tailwind, TanStack Router/Query)
+- [x] apps/extension scaffold (placeholder worker; real logic in tier 3) (MV3, esbuild, @mozilla/readability)
+- [x] Root scripts: `pnpm typecheck`, `pnpm lint`, `pnpm build`, `pnpm test` wired across workspaces (eslint flat config, vitest)
 
-## Tier 1 — Foundation (req 1; data model/auth/tokens from req 2; ingestion + SSRF from req 6)
+## Tier 1 — Foundation (req 1; data model/auth/tokens from req 2; ingestion + SSRF from req 6)  [DONE — see commit]
 
-- [ ] Drizzle schema: users, sessions, api_tokens, items, blocks, tags, item_tags,
+- [x] Drizzle schema: users, sessions, api_tokens, items, blocks, tags, item_tags,
       assets, annotations, settings, translations, idempotency_keys, imports,
       exports, tweets (thread items). Everything user-owned. Per-user uniqueness.
-- [ ] Checked-in Drizzle migrations; run on boot before accepting traffic.
+- [x] Checked-in Drizzle migrations; run on boot before accepting traffic.
       WAL + foreign_keys + busy_timeout on boot; /data dirs auto-created.
-- [ ] FTS5 virtual table + triggers (title, author, source, article text, thread
+- [x] FTS5 virtual table + triggers (title, author, source, article text, thread
       text, notes, highlights) — user-isolated queries.
-- [ ] Auth: Argon2id email/password; first-visit-zero-users creates owner;
+- [x] Auth: Argon2id email/password; first-visit-zero-users creates owner;
       ALLOW_SIGNUPS gate; opaque cookie sessions (hashed at rest, Secure/HttpOnly/
       SameSite=Lax in prod); Origin check on cookie mutations; login throttle;
       constant-shape auth failures.
-- [ ] API tokens: create (full value shown once), list metadata, revoke; hashed
+- [x] API tokens: create (full value shown once), list metadata, revoke; hashed
       at rest; bearer auth for API except account/token management.
-- [ ] Canonical URL normalization module (+ tests): http(s) only, no creds,
+- [x] Canonical URL normalization module (+ tests): http(s) only, no creds,
       strip fragment/default port, lowercase+IDNA host, strip utm_*/fbclid/gclid,
       keep meaningful params, deterministic param order, empty path → /,
       rel=canonical only if public+valid via SSRF rules.
-- [ ] SSRF-safe fetcher (single shared module + tests): DNS resolve all A/AAAA,
+- [x] SSRF-safe fetcher (single shared module + tests): DNS resolve all A/AAAA,
       reject private/loopback/link-local/multicast/unspecified/CGNAT/doc/metadata
       ranges, pin validated IP with TLS hostname intact, ≤5 redirects re-validated,
       connect + 15s total timeouts, compressed+decompressed byte caps, MIME check.
-- [ ] POST /api/save {url, idempotencyKey}: server-side fetch + Readability
+- [x] POST /api/save {url, idempotencyKey}: server-side fetch + Readability
       (linkedom or jsdom), parse to ordered blocks (persistent IDs + content
       hashes), sanitize (positive allowlist, no scripts/forms/handlers/dangerous
       schemes; YouTube → poster+link; other iframes removed).
-- [ ] Image archiving: ≤20 raster images, ≤10MB/item to /data/assets/<itemId>/,
+- [x] Image archiving: ≤20 raster images, ≤10MB/item to /data/assets/<itemId>/,
       MIME sniffing (reject SVG/HTML-as-image), per-file caps, atomic writes,
       cleanup on failure, rewrite to authenticated local URLs.
-- [ ] Asset serving: auth required, user-scoped, nosniff, safe
+- [x] Asset serving: auth required, user-scoped, nosniff, safe
       Content-Disposition, inert CSP.
-- [ ] Idempotency: client key + canonical-URL dedupe (per user); concurrent
+- [x] Idempotency: client key + canonical-URL dedupe (per user); concurrent
       identical captures converge; re-save updates content but preserves id,
       tags, annotations, favorite/archive, created time, progress.
-- [ ] Rate limiting (login, capture, fetch, import, export, translate).
-- [ ] pino logging w/ request IDs + redaction. Typed error envelope (shared Zod).
-- [ ] SIGTERM handling, clean SQLite close.
-- [ ] Dockerfile (multi-stage node:20-slim, native builds in builder, non-root),
+- [x] Rate limiting (login, capture, fetch, import, export, translate).
+- [x] pino logging w/ request IDs + redaction. Typed error envelope (shared Zod).
+- [x] SIGTERM handling, clean SQLite close.
+- [x] Dockerfile (multi-stage node:20-slim, native builds in builder, non-root),
       docker-compose.yml (/data volume, healthcheck), Caddyfile example.
-- [ ] Server serves built SPA; unknown /api/* never falls back to index.html.
-- [ ] Exercise: fresh DB → create owner → create token → save real article via
+- [x] Server serves built SPA; unknown /api/* never falls back to index.html.
+- [x] Exercise: fresh DB → create owner → create token → save real article via
       curl → fetch back → restart → still there. COMMIT TIER 1.
 
 ## Tier 2 — Core reader (req 7, 8)
