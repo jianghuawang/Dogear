@@ -79,7 +79,6 @@ export function SelectionToolbar(props: Props): React.ReactElement | null {
       return;
     }
     setState({ sel: info, rect: range.getBoundingClientRect() });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.articleContainer, props.resolveTweetSelection]);
 
   useEffect(() => {
