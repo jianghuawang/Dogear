@@ -19,7 +19,7 @@
 | 10 | Highlights, notes, and quote cards | COMPLETE | Quote cards: 5 templates incl. auto tweet template, 1:1/4:5/3:4 PNG export verified in browser; no arbitrary client-side image fetching |
 | 11 | Translation | COMPLETE | OpenRouter proxy: batching ≤10, ≤3 concurrent, strict validation, bounded retry, per-user cache — 12 integration tests vs local fake; UI (toggle, shimmer, retry, selection popover) verified in browser. Live provider call unverified from this host (fake-IP DNS, D-007) |
 | 12 | PWA and mobile MVP | COMPLETE | injectManifest SW: precache, bounded 50-item offline cache (verified offline read), share-target POST flow (queued while server down, flushed on reconnect — verified), bookmarklet; iOS Shortcut ships as instructions in README |
-| 13 | Import and export | NOT STARTED | |
+| 13 | Import and export | COMPLETE | Omnivore ZIP + Pocket CSV/HTML imports (hardened zip reader, 19 tests incl. malicious archives), versioned JSON + Obsidian Markdown ZIP export, round-trip tested, browser-verified. Optional email webhook NOT implemented (documented omission) |
 | 14 | Quality, testing, and observability | IN PROGRESS | 102 tests green (auth, capture, SSRF, FTS, canonical); pino+redaction; seed script. More suites land with later tiers |
 | 15 | Documentation | NOT STARTED | |
 

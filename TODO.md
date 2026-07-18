@@ -168,15 +168,15 @@ prompt for this run). Read it before resuming.
       deterministic end, per-item unless full thread captured, failed batch
       never marked imported. COMMIT TIER 7.
 
-## Tier 8 — Migration in/out (req 13, minus email webhook)
+## Tier 8 — Migration in/out (req 13, minus email webhook) [DONE]
 
-- [ ] Omnivore ZIP import (articles/highlights/labels), Pocket CSV + HTML.
+- [x] Omnivore ZIP import (articles/highlights/labels), Pocket CSV + HTML.
       Streaming, all archive limits (size/entries/nesting/time), reject
       traversal/symlinks/dupes/encrypted/bombs. User-scoped, idempotent,
       transactional; imported/skipped/failed report; no raw content in logs.
-- [ ] Export: versioned JSON + Obsidian Markdown-per-item ZIP (safe filenames,
+- [x] Export: versioned JSON + Obsidian Markdown-per-item ZIP (safe filenames,
       YAML frontmatter, highlights as blockquotes, notes).
-- [ ] Sanitized fixtures + round-trip tests + malicious archive tests. COMMIT TIER 8.
+- [x] Sanitized fixtures + round-trip tests + malicious archive tests. COMMIT TIER 8.
 
 ## Tier 9 — OPTIONAL email webhook (only if everything above is COMPLETE)
 

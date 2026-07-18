@@ -44,3 +44,16 @@ pool (VPN in fake-ip DNS mode). The SSRF guard correctly refuses those
 addresses, which means live-article fetches cannot be exercised from this
 machine; fixture-backed equivalents are used and the live check is reported as
 unverified rather than passed.
+
+## D-008: Imported content keeps remote image URLs
+Omnivore/Pocket imports do NOT run the remote image-archiving pipeline. A
+large import would trigger thousands of outbound fetches (slow, SSRF fan-out,
+rate-limit hostile). Imported HTML is fully sanitized; `<img>` tags keep
+their original https URLs and degrade to links if the source dies. Re-saving
+an imported item through /api/save upgrades it to fully archived assets.
+
+## D-009: Forged-path ZIP test fixtures
+yazl (correctly) refuses to write traversal/absolute paths, so the malicious-
+archive tests forge hostile paths by byte-patching a same-length placeholder
+in the generated archive — the server-side zip-reader still sees a structurally
+valid ZIP with an evil path, which is exactly the attack shape.

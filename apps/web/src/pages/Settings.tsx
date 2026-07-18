@@ -28,8 +28,92 @@ export function Settings(): React.ReactElement {
       <ThemeSection />
       <SaveUrlSection />
       <TranslationSection />
+      <ImportExportSection />
       <TokensSection />
     </div>
+  );
+}
+
+function ImportExportSection(): React.ReactElement {
+  const [kind, setKind] = useState<'omnivore' | 'pocket-csv' | 'pocket-html'>('omnivore');
+  const [report, setReport] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const doImport = async (file: File) => {
+    setBusy(true);
+    setReport(null);
+    try {
+      const res = await fetch(`/api/import/${kind}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: file,
+      });
+      const body = (await res.json()) as {
+        imported?: number;
+        skipped?: number;
+        failed?: number;
+        errors?: string[];
+        error?: { message: string };
+      };
+      if (!res.ok) {
+        setReport({ ok: false, text: body.error?.message ?? `Import failed (${res.status})` });
+        return;
+      }
+      setReport({
+        ok: (body.failed ?? 0) === 0,
+        text:
+          `Imported ${body.imported}, skipped ${body.skipped}, failed ${body.failed}.` +
+          (body.errors?.length ? ` First errors: ${body.errors.slice(0, 3).join(' · ')}` : ''),
+      });
+    } catch {
+      setReport({ ok: false, text: 'Import failed — network error.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Section title="Import & export">
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          value={kind}
+          onChange={(e) => setKind(e.target.value as typeof kind)}
+          aria-label="Import format"
+          className="rounded-md border border-stone-300 bg-white px-3 py-2 text-sm dark:border-stone-600 dark:bg-stone-900"
+        >
+          <option value="omnivore">Omnivore export (.zip)</option>
+          <option value="pocket-csv">Pocket export (.csv)</option>
+          <option value="pocket-html">Pocket export (.html)</option>
+        </select>
+        <label className="cursor-pointer rounded-md bg-amber-600 px-4 py-2 text-xs font-medium text-white hover:bg-amber-700">
+          {busy ? 'Importing…' : 'Choose file & import'}
+          <input
+            type="file"
+            className="sr-only"
+            accept=".zip,.csv,.html"
+            disabled={busy}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void doImport(f);
+              e.target.value = '';
+            }}
+          />
+        </label>
+      </div>
+      {report ? (
+        <p role="status" className={cn('mt-2 text-xs', report.ok ? 'text-green-700 dark:text-green-400' : 'text-amber-700 dark:text-amber-400')}>
+          {report.text}
+        </p>
+      ) : null}
+      <div className="mt-4 flex gap-2">
+        <a href="/api/export/json" download className="rounded-md border border-stone-300 px-4 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-100 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800">
+          Export JSON
+        </a>
+        <a href="/api/export/markdown" download className="rounded-md border border-stone-300 px-4 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-100 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800">
+          Export Markdown ZIP (Obsidian)
+        </a>
+      </div>
+    </Section>
   );
 }
 
