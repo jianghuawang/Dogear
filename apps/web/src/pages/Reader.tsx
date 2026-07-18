@@ -1,9 +1,14 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
-import type { BlockResponse, ItemDetail, ReaderPrefs } from '@dogear/shared';
+import type { AnnotationResponse, BlockResponse, HighlightColor, ItemDetail, ReaderPrefs } from '@dogear/shared';
+import { resolveTextQuote } from '@dogear/shared';
 import { useItem, useReaderPrefs, useSaveProgress, useSaveReaderPrefs, useUpdateItem } from '../queries';
 import { ErrorState, Loading } from '../components/States';
 import { ThreadView } from '../components/ThreadView';
+import { AnnotationsPanel } from '../components/AnnotationsPanel';
+import { SelectionToolbar, HIGHLIGHT_COLORS, type SelectionInfo } from '../components/SelectionToolbar';
+import { useCreateAnnotation, useItemAnnotations } from '../lib/annotation-queries';
+import { buildTextIndex, cpRangeToDomRange } from '../lib/dom-anchors';
 import { cn } from '../util';
 
 const THEME_CLASSES: Record<ReaderPrefs['theme'], string> = {
@@ -27,13 +32,56 @@ export function Reader({ itemId }: { itemId: number }): React.ReactElement {
   return <ReaderInner item={item.data} prefs={prefs} />;
 }
 
+/** Locate a tweetOffset/textQuote annotation in the DOM; returns a Range or null. */
+function annotationRange(a: AnnotationResponse, articleEl: HTMLElement | null, rootEl: HTMLElement | null): Range | null {
+  if (a.anchor.kind === 'textQuote') {
+    if (!articleEl) return null;
+    const index = buildTextIndex(articleEl);
+    const resolved = resolveTextQuote(index.fullText, a.anchor);
+    if (!resolved) return null;
+    return cpRangeToDomRange(index, resolved.start, resolved.end);
+  }
+  const tweetEl = rootEl?.querySelector<HTMLElement>(`[data-tweet-text="${a.anchor.tweetId}"]`) ?? null;
+  if (!tweetEl) return null;
+  const index = buildTextIndex(tweetEl);
+  return cpRangeToDomRange(index, a.anchor.start, a.anchor.end);
+}
+
+/** Paint highlights with the CSS Custom Highlight API (no DOM mutation). */
+function paintHighlights(annotations: AnnotationResponse[], articleEl: HTMLElement | null, rootEl: HTMLElement | null): void {
+  if (typeof CSS === 'undefined' || !('highlights' in CSS)) return;
+  const byColor = new Map<HighlightColor, Range[]>();
+  for (const a of annotations) {
+    if (a.orphaned || a.kind !== 'highlight') continue;
+    const range = annotationRange(a, articleEl, rootEl);
+    if (!range) continue;
+    const list = byColor.get(a.color) ?? [];
+    list.push(range);
+    byColor.set(a.color, list);
+  }
+  for (const color of Object.keys(HIGHLIGHT_COLORS) as HighlightColor[]) {
+    const ranges = byColor.get(color) ?? [];
+    CSS.highlights.set(`dogear-${color}`, new Highlight(...ranges));
+  }
+}
+
 function ReaderInner({ item, prefs }: { item: ItemDetail; prefs: ReaderPrefs }): React.ReactElement {
   const [aaOpen, setAaOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [notePrompt, setNotePrompt] = useState<SelectionInfo | null>(null);
   const savePrefs = useSaveReaderPrefs();
   const saveProgress = useSaveProgress();
   const update = useUpdateItem();
+  const createAnnotation = useCreateAnnotation();
+  const annotationsQuery = useItemAnnotations(item.id);
+  const annotations = useMemo(() => annotationsQuery.data?.annotations ?? [], [annotationsQuery.data]);
   const contentRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const restoredRef = useRef(false);
+  // Refs are null on first render; force one post-mount render so the
+  // selection toolbar receives the real container element.
+  const [, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   // Restore reading position: block anchor first, percent fallback.
   useEffect(() => {
@@ -82,10 +130,40 @@ function ReaderInner({ item, prefs }: { item: ItemDetail; prefs: ReaderPrefs }):
     };
   }, [item.id, item.type]);
 
+  // Paint highlights whenever annotations or content change.
+  useEffect(() => {
+    const t = setTimeout(() => paintHighlights(annotations, contentRef.current, rootRef.current), 50);
+    return () => clearTimeout(t);
+  }, [annotations, item.id, prefs]);
+
+  const jumpTo = useCallback((a: AnnotationResponse) => {
+    const range = annotationRange(a, contentRef.current, rootRef.current);
+    const el = range?.startContainer.parentElement;
+    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, []);
+
+  const addHighlight = useCallback(
+    (sel: SelectionInfo, color: HighlightColor, note?: string) => {
+      createAnnotation.mutate({ itemId: item.id, kind: note ? 'note' : 'highlight', color, anchor: sel.anchor, note: note ?? null });
+    },
+    [createAnnotation, item.id]
+  );
+
+  const resolveTweetSelection = useCallback((range: Range) => {
+    let node: Node | null = range.commonAncestorContainer;
+    while (node && node !== document.body) {
+      if (node instanceof HTMLElement && node.dataset.tweetText) {
+        return { tweetId: node.dataset.tweetText, container: node };
+      }
+      node = node.parentNode;
+    }
+    return null;
+  }, []);
+
   const fontFamily = prefs.fontFamily === 'serif' ? 'Georgia, "Times New Roman", serif' : 'ui-sans-serif, system-ui, sans-serif';
 
   return (
-    <div className={cn('min-h-screen', THEME_CLASSES[prefs.theme])}>
+    <div ref={rootRef} className={cn('min-h-screen', THEME_CLASSES[prefs.theme])}>
       <header className="sticky top-0 z-10 flex items-center justify-between border-b border-black/10 bg-inherit px-4 py-2 backdrop-blur">
         <Link
           to="/"
@@ -120,6 +198,15 @@ function ReaderInner({ item, prefs }: { item: ItemDetail; prefs: ReaderPrefs }):
           >
             Open Original ↗
           </a>
+          <button
+            type="button"
+            aria-pressed={panelOpen}
+            onClick={() => setPanelOpen((o) => !o)}
+            className="rounded px-2 py-1 text-sm opacity-70 hover:opacity-100"
+            title="Annotations"
+          >
+            ✎ {annotations.length > 0 ? annotations.length : ''}
+          </button>
           <div className="relative">
             <button
               type="button"
@@ -158,6 +245,66 @@ function ReaderInner({ item, prefs }: { item: ItemDetail; prefs: ReaderPrefs }):
           <ThreadView item={item} />
         )}
       </main>
+
+      <SelectionToolbar
+        articleContainer={item.type === 'article' ? contentRef.current : null}
+        resolveTweetSelection={item.type === 'thread' ? resolveTweetSelection : undefined}
+        onHighlight={(sel, color) => addHighlight(sel, color)}
+        onNote={(sel) => setNotePrompt(sel)}
+      />
+
+      {panelOpen ? (
+        <AnnotationsPanel itemId={item.id} annotations={annotations} onJump={jumpTo} onClose={() => setPanelOpen(false)} />
+      ) : null}
+
+      {notePrompt ? (
+        <NoteDialog
+          quote={notePrompt.text}
+          onSave={(note) => {
+            addHighlight(notePrompt, 'yellow', note);
+            setNotePrompt(null);
+          }}
+          onClose={() => setNotePrompt(null)}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function NoteDialog({ quote, onSave, onClose }: { quote: string; onSave: (note: string) => void; onClose: () => void }): React.ReactElement {
+  const [note, setNote] = useState('');
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="Add note" onClick={onClose}>
+      <form
+        className="w-full max-w-md rounded-xl border border-stone-200 bg-white p-4 text-stone-900 shadow-2xl dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSave(note);
+        }}
+      >
+        <p className="mb-2 border-l-4 border-amber-400 pl-2 text-xs italic opacity-70">{quote.slice(0, 240)}</p>
+        <label htmlFor="note-text" className="block text-xs font-medium opacity-60">
+          Note
+        </label>
+        <textarea
+          id="note-text"
+          autoFocus
+          rows={4}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          onKeyDown={(e) => e.key === 'Escape' && onClose()}
+          className="mt-1 w-full rounded-md border border-stone-300 bg-transparent p-2 text-sm dark:border-stone-600"
+        />
+        <div className="mt-3 flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="rounded-md px-3 py-1.5 text-xs opacity-60 hover:opacity-100">
+            Cancel
+          </button>
+          <button type="submit" className="rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700">
+            Save note
+          </button>
+        </div>
+      </form>
     </div>
   );
 }

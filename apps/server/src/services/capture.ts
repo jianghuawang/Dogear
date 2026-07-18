@@ -9,7 +9,9 @@ import type {
 } from '@dogear/shared';
 import type { Config } from '../config';
 import type { Db } from '../db/index';
-import { assets, blocks, idempotencyKeys, items, tweets } from '../db/schema';
+import { annotations, assets, blocks, idempotencyKeys, items, tweets } from '../db/schema';
+import type { AnnotationAnchor } from '@dogear/shared';
+import { anchorResolves } from '../http/routes-annotations';
 import { archiveImages, removeItemAssets, type ArchivedImage } from '../lib/archive-images';
 import { nowIso } from '../lib/auth';
 import { matchBlocksByHash, countWords, type ParsedBlock } from '../lib/blocks';
@@ -228,6 +230,21 @@ function writeArticleContent(
   });
 }
 
+/**
+ * After a re-save, annotations whose anchors no longer resolve are marked
+ * orphaned (and resurrected if content returns). They are never deleted —
+ * the UI exposes them for review (requirement 10).
+ */
+function refreshAnnotationOrphans(db: Db, itemId: number, itemType: 'article' | 'thread'): void {
+  const rows = db.select().from(annotations).where(eq(annotations.itemId, itemId)).all();
+  for (const row of rows) {
+    const resolves = anchorResolves(db, itemId, itemType, row.anchor as AnnotationAnchor);
+    if (row.orphaned === resolves) {
+      db.update(annotations).set({ orphaned: !resolves }).where(eq(annotations.id, row.id)).run();
+    }
+  }
+}
+
 function collectImageUrls(parsedBlocks: ParsedBlock[], leadImageUrl: string | null): string[] {
   const urls: string[] = [];
   for (const blk of parsedBlocks) {
@@ -275,6 +292,7 @@ async function ingestArticle(
     const allWarnings = [...warnings];
     if (failed.length > 0) allWarnings.push(`${failed.length} image(s) could not be archived`);
     writeArticleContent(db, userId, itemId, meta, parsedBlocks, archived, idempotencyKey, allWarnings);
+    if (!created) refreshAnnotationOrphans(db, itemId, 'article');
     return { itemId, created, type: 'article', title: meta.title, warnings: allWarnings };
   } catch (err) {
     if (created) {
@@ -513,6 +531,7 @@ export async function captureThread(
       reindexItem(db, itemId);
     });
 
+    if (!created) refreshAnnotationOrphans(db, itemId, 'thread');
     return { itemId, created, type: 'thread', title, warnings };
   } catch (err) {
     if (created) {

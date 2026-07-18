@@ -4,7 +4,8 @@ services:
     image: dogear:latest
     restart: unless-stopped
     ports:
-      - '3000:3000'
+      # Override the host port with DOGEAR_PORT (e.g. DOGEAR_PORT=8080 docker compose up)
+      - '${DOGEAR_PORT:-3000}:3000'
     environment:
       NODE_ENV: production
       DATA_DIR: /data

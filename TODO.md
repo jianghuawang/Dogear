@@ -123,17 +123,17 @@ prompt for this run). Read it before resuming.
       lightbox, quoted cards, timestamps, optional metrics, View Original on X.
 - [x] README note: fixtures ≠ live-X compatibility proof. COMMIT TIER 4.
 
-## Tier 5 — Annotations (req 10, highlight/note parts)
+## Tier 5 — Annotations (req 10, highlight/note parts) [DONE]
 
-- [ ] Selection toolbar (5 colors, Note, Quote Card, Translate, Copy);
+- [x] Selection toolbar (5 colors, Note, Quote Card, Translate, Copy);
       viewport-aware, scroll/resize update, predictable dismiss, touch.
-- [ ] Article anchors: TextQuoteSelector {exact, prefix, suffix} 32 code
+- [x] Article anchors: TextQuoteSelector {exact, prefix, suffix} 32 code
       points; exact → deterministic fuzzy w/ confidence + ambiguity handling;
       never silently attach low-confidence.
-- [ ] Thread anchors: tweetId + Unicode code-point offsets.
-- [ ] Re-save preserves resolved annotations; orphans exposed for review.
-- [ ] Annotations sidebar: list, jump-to, orphan state.
-- [ ] Anchor tests: exact/shifted/fuzzy/ambiguous/Unicode/orphaned. COMMIT TIER 5.
+- [x] Thread anchors: tweetId + Unicode code-point offsets.
+- [x] Re-save preserves resolved annotations; orphans exposed for review.
+- [x] Annotations sidebar: list, jump-to, orphan state.
+- [x] Anchor tests: exact/shifted/fuzzy/ambiguous/Unicode/orphaned. COMMIT TIER 5.
 
 ## Tier 6 — Translation + quote cards (req 11 + card part of 10)
 

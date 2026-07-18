@@ -16,7 +16,7 @@
 | 7 | Web library | COMPLETE | Sidebar+counts, filters, rows, cursor pagination, FTS palette search, j/k/Enter/e/f/t/u, themes, states — exercised in browser |
 | 8 | Article reader | COMPLETE | 4 themes, Aa popover persisted server-side, progress sync+restore (block anchor + % fallback), Open Original — exercised in browser |
 | 9 | Thread reader | COMPLETE | Native rendering from entities (code-point offsets verified), media grid, lightbox, quoted cards, metrics, View Original — exercised in browser |
-| 10 | Highlights, notes, and quote cards | NOT STARTED | |
+| 10 | Highlights, notes, and quote cards | IN PROGRESS | Highlights+notes COMPLETE (anchors tested exact/shifted/fuzzy/ambiguous/Unicode/orphaned; browser-verified on article+thread). Quote cards land with tier 6 |
 | 11 | Translation | NOT STARTED | |
 | 12 | PWA and mobile MVP | NOT STARTED | |
 | 13 | Import and export | NOT STARTED | |

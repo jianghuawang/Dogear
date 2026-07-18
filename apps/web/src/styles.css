@@ -29,3 +29,10 @@
 .dogear-article table { border-collapse: collapse; width: 100%; font-size: 0.9em; }
 .dogear-article td, .dogear-article th { border: 1px solid rgba(0,0,0,0.15); padding: 0.4em 0.6em; }
 .dogear-article hr { border: none; border-top: 1px solid rgba(0,0,0,0.15); margin: 2em 0; }
+
+/* Highlight colors via CSS Custom Highlight API */
+::highlight(dogear-yellow) { background-color: rgba(253, 224, 71, 0.55); }
+::highlight(dogear-green)  { background-color: rgba(134, 239, 172, 0.55); }
+::highlight(dogear-blue)   { background-color: rgba(147, 197, 253, 0.55); }
+::highlight(dogear-pink)   { background-color: rgba(249, 168, 212, 0.55); }
+::highlight(dogear-purple) { background-color: rgba(216, 180, 254, 0.55); }
