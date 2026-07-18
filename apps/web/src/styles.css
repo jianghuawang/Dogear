@@ -36,3 +36,30 @@
 ::highlight(dogear-blue)   { background-color: rgba(147, 197, 253, 0.55); }
 ::highlight(dogear-pink)   { background-color: rgba(249, 168, 212, 0.55); }
 ::highlight(dogear-purple) { background-color: rgba(216, 180, 254, 0.55); }
+
+/* Translations under source blocks: muted style with 3px accent border */
+.dogear-translation {
+  margin-top: 0.5em;
+  padding: 0.4em 0 0.4em 0.9em;
+  border-left: 3px solid rgb(217, 119, 6);
+  opacity: 0.78;
+  font-size: 0.95em;
+  white-space: pre-wrap;
+}
+.dogear-shimmer {
+  min-height: 1.1em;
+  background: linear-gradient(90deg, rgba(120,113,108,0.15) 25%, rgba(120,113,108,0.35) 50%, rgba(120,113,108,0.15) 75%);
+  background-size: 200% 100%;
+  animation: dogear-shimmer 1.4s ease-in-out infinite;
+  border-radius: 4px;
+  color: transparent;
+}
+@keyframes dogear-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.dogear-retry {
+  text-decoration: underline;
+  font-size: 0.85em;
+  color: rgb(180, 83, 9);
+}

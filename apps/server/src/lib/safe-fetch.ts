@@ -51,7 +51,11 @@ export interface SafeFetchOptions {
   /** Verify the response Content-Type matches one of these prefixes (e.g. "text/html", "image/"). */
   expectedMime?: string[];
   headers?: Record<string, string>;
-  method?: 'GET' | 'HEAD';
+  method?: 'GET' | 'HEAD' | 'POST';
+  /** Request body for POST. */
+  body?: string;
+  /** Total deadline override in ms (defaults to 15 s; capped at 60 s). */
+  totalTimeoutMs?: number;
 }
 
 export interface SafeFetchResult {
@@ -178,9 +182,11 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}):
     expectedMime,
     headers = {},
     method = 'GET',
+    body,
+    totalTimeoutMs,
   } = options;
 
-  const deadline = Date.now() + TOTAL_TIMEOUT_MS;
+  const deadline = Date.now() + Math.min(totalTimeoutMs ?? TOTAL_TIMEOUT_MS, 60_000);
   let currentUrl = rawUrl;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -193,6 +199,7 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}):
     try {
       res = await request(target.url, {
         method,
+        body,
         dispatcher: agent,
         signal: AbortSignal.timeout(remaining),
         headersTimeout: Math.min(remaining, 10_000),

@@ -6,9 +6,12 @@ import { useItem, useReaderPrefs, useSaveProgress, useSaveReaderPrefs, useUpdate
 import { ErrorState, Loading } from '../components/States';
 import { ThreadView } from '../components/ThreadView';
 import { AnnotationsPanel } from '../components/AnnotationsPanel';
+import { QuoteCardDialog } from '../components/QuoteCardDialog';
 import { SelectionToolbar, HIGHLIGHT_COLORS, type SelectionInfo } from '../components/SelectionToolbar';
 import { useCreateAnnotation, useItemAnnotations } from '../lib/annotation-queries';
 import { buildTextIndex, cpRangeToDomRange } from '../lib/dom-anchors';
+import { useTranslateSelection, useTranslationSettings } from '../lib/translate-queries';
+import { useItemTranslation } from '../lib/use-item-translation';
 import { cn } from '../util';
 
 const THEME_CLASSES: Record<ReaderPrefs['theme'], string> = {
@@ -69,6 +72,12 @@ function ReaderInner({ item, prefs }: { item: ItemDetail; prefs: ReaderPrefs }):
   const [aaOpen, setAaOpen] = useState(false);
   const [panelOpen, setPanelOpen] = useState(false);
   const [notePrompt, setNotePrompt] = useState<SelectionInfo | null>(null);
+  const [quoteCard, setQuoteCard] = useState<{ quote: string; tweetAuthor: { name: string; handle: string; avatarUrl: string | null } | null } | null>(null);
+  const [selTranslate, setSelTranslate] = useState<{ left: number; top: number; text: string | null; error: string | null } | null>(null);
+  const translationSettings = useTranslationSettings();
+  const targetLanguage = translationSettings.data?.targetLanguage ?? 'en';
+  const translation = useItemTranslation(item, targetLanguage);
+  const translateSelection = useTranslateSelection();
   const savePrefs = useSaveReaderPrefs();
   const saveProgress = useSaveProgress();
   const update = useUpdateItem();
@@ -149,6 +158,73 @@ function ReaderInner({ item, prefs }: { item: ItemDetail; prefs: ReaderPrefs }):
     [createAnnotation, item.id]
   );
 
+  // Render article translations beneath their source blocks. Imperative DOM
+  // work inside the isolated article container (threads render via React).
+  useEffect(() => {
+    const container = contentRef.current;
+    if (!container || item.type !== 'article') return;
+    for (const el of Array.from(container.querySelectorAll('[data-block-id]'))) {
+      const id = Number(el.getAttribute('data-block-id'));
+      const state = translation.enabled ? translation.map.get(id) : undefined;
+      let slot = el.querySelector(':scope > .dogear-translation') as HTMLElement | null;
+      if (!state || state.status === 'skipped') {
+        slot?.remove();
+        continue;
+      }
+      if (!slot) {
+        slot = document.createElement('div');
+        slot.className = 'dogear-translation';
+        el.appendChild(slot);
+      }
+      slot.classList.toggle('dogear-shimmer', state.status === 'loading');
+      if (state.status === 'loading') {
+        slot.textContent = ' ';
+      } else if (state.status === 'ok') {
+        slot.textContent = state.text;
+      } else if (state.status === 'error') {
+        slot.textContent = '';
+        const msg = document.createElement('span');
+        msg.textContent = `${state.error} `;
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.textContent = 'Retry';
+        retry.className = 'dogear-retry';
+        retry.onclick = () => translation.retry(id);
+        slot.append(msg, retry);
+      }
+    }
+  }, [translation.enabled, translation.map, translation, item]);
+
+  const onTranslateSelection = useCallback(
+    (sel: SelectionInfo) => {
+      const range = window.getSelection()?.rangeCount ? window.getSelection()!.getRangeAt(0) : null;
+      const rect = range?.getBoundingClientRect();
+      const left = Math.max(8, Math.min((rect?.left ?? 100), window.innerWidth - 340));
+      const top = Math.min((rect?.bottom ?? 100) + 8, window.innerHeight - 160);
+      setSelTranslate({ left, top, text: null, error: null });
+      translateSelection
+        .mutateAsync({ text: sel.text, targetLanguage })
+        .then((res) => setSelTranslate((s) => (s ? { ...s, text: res.text } : s)))
+        .catch((err: unknown) =>
+          setSelTranslate((s) => (s ? { ...s, error: err instanceof Error ? err.message : 'Translation failed' } : s))
+        );
+    },
+    [translateSelection, targetLanguage]
+  );
+
+  const onQuoteCard = useCallback(
+    (sel: SelectionInfo) => {
+      let tweetAuthor: { name: string; handle: string; avatarUrl: string | null } | null = null;
+      if (sel.anchor.kind === 'tweetOffset') {
+        const anchorTweetId = sel.anchor.tweetId;
+        const tweet = item.tweets.find((t) => t.tweetId === anchorTweetId);
+        if (tweet) tweetAuthor = { name: tweet.authorName, handle: tweet.authorHandle, avatarUrl: tweet.avatarUrl };
+      }
+      setQuoteCard({ quote: sel.text, tweetAuthor });
+    },
+    [item.tweets]
+  );
+
   const resolveTweetSelection = useCallback((range: Range) => {
     let node: Node | null = range.commonAncestorContainer;
     while (node && node !== document.body) {
@@ -207,6 +283,15 @@ function ReaderInner({ item, prefs }: { item: ItemDetail; prefs: ReaderPrefs }):
           >
             ✎ {annotations.length > 0 ? annotations.length : ''}
           </button>
+          <button
+            type="button"
+            aria-pressed={translation.enabled}
+            onClick={translation.toggle}
+            className={cn('rounded px-2 py-1 text-sm', translation.enabled ? 'font-bold text-amber-600 opacity-100' : 'opacity-70 hover:opacity-100')}
+            title={`Translate to ${targetLanguage}`}
+          >
+            文A
+          </button>
           <div className="relative">
             <button
               type="button"
@@ -242,7 +327,7 @@ function ReaderInner({ item, prefs }: { item: ItemDetail; prefs: ReaderPrefs }):
         {item.type === 'article' ? (
           <ArticleBody blocks={item.blocks} prefs={prefs} fontFamily={fontFamily} contentRef={contentRef} />
         ) : (
-          <ThreadView item={item} />
+          <ThreadView item={item} translation={translation.enabled ? translation : null} />
         )}
       </main>
 
@@ -251,7 +336,35 @@ function ReaderInner({ item, prefs }: { item: ItemDetail; prefs: ReaderPrefs }):
         resolveTweetSelection={item.type === 'thread' ? resolveTweetSelection : undefined}
         onHighlight={(sel, color) => addHighlight(sel, color)}
         onNote={(sel) => setNotePrompt(sel)}
+        onQuoteCard={onQuoteCard}
+        onTranslate={onTranslateSelection}
       />
+
+      {selTranslate ? (
+        <div
+          role="status"
+          style={{ position: 'fixed', left: selTranslate.left, top: selTranslate.top, maxWidth: 330, zIndex: 45 }}
+          className="rounded-lg border border-stone-300 bg-white p-3 text-sm text-stone-800 shadow-xl dark:border-stone-600 dark:bg-stone-900 dark:text-stone-200"
+        >
+          <div className="mb-1 flex items-center justify-between gap-4">
+            <span className="text-[11px] font-semibold uppercase tracking-wide opacity-50">Translation</span>
+            <button type="button" aria-label="Close translation" onClick={() => setSelTranslate(null)} className="opacity-50 hover:opacity-100">
+              ✕
+            </button>
+          </div>
+          {selTranslate.error ? (
+            <p className="text-xs text-red-600 dark:text-red-400">{selTranslate.error}</p>
+          ) : selTranslate.text ? (
+            <p className="whitespace-pre-wrap">{selTranslate.text}</p>
+          ) : (
+            <p className="animate-pulse text-xs opacity-50">Translating…</p>
+          )}
+        </div>
+      ) : null}
+
+      {quoteCard ? (
+        <QuoteCardDialog item={item} quote={quoteCard.quote} tweetAuthor={quoteCard.tweetAuthor} onClose={() => setQuoteCard(null)} />
+      ) : null}
 
       {panelOpen ? (
         <AnnotationsPanel itemId={item.id} annotations={annotations} onJump={jumpTo} onClose={() => setPanelOpen(false)} />

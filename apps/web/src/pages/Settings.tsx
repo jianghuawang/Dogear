@@ -1,6 +1,13 @@
 import React, { useState } from 'react';
-import type { AppTheme } from '@dogear/shared';
+import type { AppTheme, TargetLanguage } from '@dogear/shared';
+import { TARGET_LANGUAGE_LABELS } from '@dogear/shared';
 import { useCreateToken, useRevokeToken, useSaveUrl, useTokens } from '../queries';
+import {
+  useClearTranslationKey,
+  useSaveTranslationSettings,
+  useTestTranslation,
+  useTranslationSettings,
+} from '../lib/translate-queries';
 import { setAppTheme, useAppTheme } from '../theme';
 import { ApiClientError } from '../api';
 import { cn } from '../util';
@@ -20,8 +27,105 @@ export function Settings(): React.ReactElement {
       <h1 className="text-lg font-semibold text-stone-900 dark:text-stone-100">Settings</h1>
       <ThemeSection />
       <SaveUrlSection />
+      <TranslationSection />
       <TokensSection />
     </div>
+  );
+}
+
+function TranslationSection(): React.ReactElement {
+  const settings = useTranslationSettings();
+  const save = useSaveTranslationSettings();
+  const clear = useClearTranslationKey();
+  const test = useTestTranslation();
+  const [apiKey, setApiKey] = useState('');
+  const [model, setModel] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const currentModel = model ?? settings.data?.model ?? 'google/gemini-2.5-flash-lite';
+
+  return (
+    <Section title="Translation (OpenRouter)">
+      <p className="mb-3 text-xs text-stone-500 dark:text-stone-400">
+        Your provider key is stored on the server only and never shown again after saving.
+      </p>
+      <form
+        className="space-y-2"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setMsg(null);
+          try {
+            await save.mutateAsync({
+              ...(apiKey ? { apiKey } : {}),
+              model: currentModel,
+            });
+            setApiKey('');
+            setMsg({ ok: true, text: 'Saved.' });
+          } catch (err) {
+            setMsg({ ok: false, text: err instanceof ApiClientError ? err.message : 'Save failed' });
+          }
+        }}
+      >
+        <label className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+          API key {settings.data?.apiKeyMasked ? <span className="ml-1 rounded bg-stone-100 px-1 font-mono dark:bg-stone-800">{settings.data.apiKeyMasked}</span> : <span className="ml-1 text-stone-400">(not set)</span>}
+          <input
+            type="password"
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            placeholder={settings.data?.apiKeyMasked ? 'Enter a new key to replace' : 'sk-or-…'}
+            autoComplete="off"
+            className="mt-1 w-full rounded-md border border-stone-300 bg-transparent px-3 py-2 text-sm dark:border-stone-600"
+          />
+        </label>
+        <label className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+          Model
+          <input
+            value={currentModel}
+            onChange={(e) => setModel(e.target.value)}
+            className="mt-1 w-full rounded-md border border-stone-300 bg-transparent px-3 py-2 text-sm dark:border-stone-600"
+          />
+        </label>
+        <label className="block text-xs font-medium text-stone-500 dark:text-stone-400">
+          Target language
+          <select
+            value={settings.data?.targetLanguage ?? 'en'}
+            onChange={(e) => void save.mutateAsync({ targetLanguage: e.target.value as TargetLanguage })}
+            className="mt-1 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-sm dark:border-stone-600 dark:bg-stone-900"
+          >
+            {(Object.entries(TARGET_LANGUAGE_LABELS) as Array<[TargetLanguage, string]>).map(([code, label]) => (
+              <option key={code} value={code}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="flex gap-2 pt-1">
+          <button type="submit" disabled={save.isPending} className="rounded-md bg-amber-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-60">
+            Save
+          </button>
+          <button
+            type="button"
+            onClick={() => void test.mutateAsync().then((r) => setMsg({ ok: r.ok, text: r.message })).catch((err: unknown) => setMsg({ ok: false, text: err instanceof ApiClientError ? err.message : 'Test failed' }))}
+            disabled={test.isPending}
+            className="rounded-md border border-stone-300 px-4 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-100 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800"
+          >
+            {test.isPending ? 'Testing…' : 'Test'}
+          </button>
+          <button
+            type="button"
+            onClick={() => void clear.mutateAsync().then(() => setMsg({ ok: true, text: 'Key cleared.' }))}
+            className="rounded-md border border-red-300 px-4 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 dark:border-red-800 dark:text-red-400"
+          >
+            Clear key
+          </button>
+        </div>
+      </form>
+      {msg ? (
+        <p role="status" className={cn('mt-2 text-xs', msg.ok ? 'text-green-700 dark:text-green-400' : 'text-red-600 dark:text-red-400')}>
+          {msg.text}
+        </p>
+      ) : null}
+    </Section>
   );
 }
 

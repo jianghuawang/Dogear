@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { ItemDetail, QuotedTweet, TweetEntity, TweetMedia, TweetResponse } from '@dogear/shared';
+import type { ItemTranslation } from '../lib/use-item-translation';
 
 /**
  * Native thread renderer (requirement 9). Captured tweet HTML is NEVER
@@ -94,7 +95,28 @@ function nfmt(n: number): string {
   return String(n);
 }
 
-export function ThreadView({ item }: { item: ItemDetail }): React.ReactElement {
+function TweetTranslation({ translation, tweetRowId }: { translation: ItemTranslation; tweetRowId: number }): React.ReactElement | null {
+  const state = translation.map.get(tweetRowId);
+  if (!state || state.status === 'skipped') return null;
+  return (
+    <div className="dogear-translation">
+      {state.status === 'loading' ? (
+        <span className="dogear-shimmer block h-4 w-3/4 rounded" aria-label="Translating…" />
+      ) : state.status === 'ok' ? (
+        state.text
+      ) : (
+        <>
+          <span>{state.error} </span>
+          <button type="button" className="dogear-retry" onClick={() => translation.retry(tweetRowId)}>
+            Retry
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+export function ThreadView({ item, translation }: { item: ItemDetail; translation?: ItemTranslation | null }): React.ReactElement {
   const [lightbox, setLightbox] = useState<string | null>(null);
   return (
     <div className="mt-6">
@@ -116,6 +138,7 @@ export function ThreadView({ item }: { item: ItemDetail }): React.ReactElement {
               <div className="mt-1" data-tweet-text={tweet.tweetId}>
                 <TweetText text={tweet.text} entities={tweet.entities} />
               </div>
+              {translation ? <TweetTranslation translation={translation} tweetRowId={tweet.id} /> : null}
               <MediaGrid media={tweet.media} onOpen={setLightbox} />
               {tweet.quotedTweet ? <QuotedCard quoted={tweet.quotedTweet} onOpen={setLightbox} /> : null}
               {tweet.likeCount != null || tweet.repostCount != null ? (

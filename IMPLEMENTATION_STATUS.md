@@ -16,8 +16,8 @@
 | 7 | Web library | COMPLETE | Sidebar+counts, filters, rows, cursor pagination, FTS palette search, j/k/Enter/e/f/t/u, themes, states — exercised in browser |
 | 8 | Article reader | COMPLETE | 4 themes, Aa popover persisted server-side, progress sync+restore (block anchor + % fallback), Open Original — exercised in browser |
 | 9 | Thread reader | COMPLETE | Native rendering from entities (code-point offsets verified), media grid, lightbox, quoted cards, metrics, View Original — exercised in browser |
-| 10 | Highlights, notes, and quote cards | IN PROGRESS | Highlights+notes COMPLETE (anchors tested exact/shifted/fuzzy/ambiguous/Unicode/orphaned; browser-verified on article+thread). Quote cards land with tier 6 |
-| 11 | Translation | NOT STARTED | |
+| 10 | Highlights, notes, and quote cards | COMPLETE | Quote cards: 5 templates incl. auto tweet template, 1:1/4:5/3:4 PNG export verified in browser; no arbitrary client-side image fetching |
+| 11 | Translation | COMPLETE | OpenRouter proxy: batching ≤10, ≤3 concurrent, strict validation, bounded retry, per-user cache — 12 integration tests vs local fake; UI (toggle, shimmer, retry, selection popover) verified in browser. Live provider call unverified from this host (fake-IP DNS, D-007) |
 | 12 | PWA and mobile MVP | NOT STARTED | |
 | 13 | Import and export | NOT STARTED | |
 | 14 | Quality, testing, and observability | IN PROGRESS | 102 tests green (auth, capture, SSRF, FTS, canonical); pino+redaction; seed script. More suites land with later tiers |

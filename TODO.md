@@ -135,20 +135,20 @@ prompt for this run). Read it before resuming.
 - [x] Annotations sidebar: list, jump-to, orphan state.
 - [x] Anchor tests: exact/shifted/fuzzy/ambiguous/Unicode/orphaned. COMMIT TIER 5.
 
-## Tier 6 — Translation + quote cards (req 11 + card part of 10)
+## Tier 6 — Translation + quote cards (req 11 + card part of 10) [DONE]
 
-- [ ] Settings: OpenRouter key (server-side only, masked after save, never
+- [x] Settings: OpenRouter key (server-side only, masked after save, never
       logged), model (default google/gemini-2.5-flash-lite), target language,
       Clear, Test (clear unavailable-model error).
-- [ ] Server proxy: ≤10 blocks/request, ≤3 concurrent, stable block IDs,
+- [x] Server proxy: ≤10 blocks/request, ≤3 concurrent, stable block IDs,
       strict JSON array validation (IDs/cardinality/order/strings), bounded
       backoff retry, never merge/split/reorder/omit.
-- [ ] Cache (user, item, blockHash, targetLanguage, model). Per-block language
+- [x] Cache (user, item, blockHash, targetLanguage, model). Per-block language
       detection; skip already-target blocks.
-- [ ] UI: toolbar toggle, translations under blocks (muted, 3px accent),
+- [x] UI: toolbar toggle, translations under blocks (muted, 3px accent),
       thread translations under tweets, shimmer/error/retry per block,
       selection Translate inline. 8 target languages.
-- [ ] Quote cards: templates (warm paper, ink dark, gradient, minimal white,
+- [x] Quote cards: templates (warm paper, ink dark, gradient, minimal white,
       auto tweet template w/ avatar+handle), html-to-image PNG 1:1/4:5/3:4,
       attribution, long text/missing avatar/emoji/CJK handling, no arbitrary
       client-side image fetches. COMMIT TIER 6.
