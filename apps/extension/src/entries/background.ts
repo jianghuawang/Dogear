@@ -1,5 +1,6 @@
 import type { ArticleCapture, SaveRequest, ThreadCapture } from '@dogear/shared';
 import { flashSaved, pumpQueue, queue, registerQueueAlarm, updateBadge } from '../lib/chrome-queue';
+import { loadSettings } from '../lib/settings';
 
 /**
  * Dogear service worker: context menus, keyboard command, toolbar action,
@@ -101,8 +102,68 @@ interface OptionsMessage {
   id?: string;
 }
 
+interface BookmarksMessage {
+  type: 'dogear-known-tweets' | 'dogear-bookmark-batch';
+  captures?: ThreadCapture[];
+}
+
+/** Fetch all known tweet ids for this user from the paginated endpoint. */
+async function fetchAllKnownTweetIds(): Promise<string[] | null> {
+  const settings = await loadSettings();
+  if (!settings.serverUrl || !settings.token) return null;
+  const ids: string[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < 100; page++) {
+    const params = new URLSearchParams({ limit: '500' });
+    if (cursor) params.set('cursor', cursor);
+    const res = await fetch(`${settings.serverUrl}/api/tweets/known?${params}`, {
+      headers: { Authorization: `Bearer ${settings.token}` },
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as { tweetIds: string[]; nextCursor: string | null };
+    ids.push(...body.tweetIds);
+    cursor = body.nextCursor;
+    if (!cursor) break;
+  }
+  return ids;
+}
+
+async function uploadBookmarkBatch(
+  captures: ThreadCapture[]
+): Promise<{ ok: boolean; results?: Array<{ ok: boolean }>; retryable?: boolean; error?: string }> {
+  const settings = await loadSettings();
+  if (!settings.serverUrl || !settings.token) {
+    return { ok: false, retryable: false, error: 'Extension not configured' };
+  }
+  let res: Response;
+  try {
+    res = await fetch(`${settings.serverUrl}/api/captures/batch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${settings.token}` },
+      body: JSON.stringify({ captures }),
+    });
+  } catch (err) {
+    return { ok: false, retryable: true, error: err instanceof Error ? err.message : 'network error' };
+  }
+  if (!res.ok) {
+    const retryable = res.status === 429 || res.status >= 500;
+    return { ok: false, retryable, error: `HTTP ${res.status}` };
+  }
+  const body = (await res.json()) as { results: Array<{ ok: boolean }> };
+  return { ok: true, results: body.results };
+}
+
 chrome.runtime.onMessage.addListener(
-  (message: ExtractedMessage | ThreadMessage | OptionsMessage, _sender, sendResponse: (r: unknown) => void) => {
+  (message: ExtractedMessage | ThreadMessage | OptionsMessage | BookmarksMessage, _sender, sendResponse: (r: unknown) => void) => {
+    if (message.type === 'dogear-known-tweets') {
+      void fetchAllKnownTweetIds().then(sendResponse);
+      return true;
+    }
+    if (message.type === 'dogear-bookmark-batch') {
+      const captures = (message as BookmarksMessage).captures ?? [];
+      void uploadBookmarkBatch(captures).then(sendResponse);
+      return true;
+    }
     if (message.type === 'dogear-thread-extracted') {
       void (async () => {
         const r = message.result;

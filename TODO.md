@@ -153,16 +153,16 @@ prompt for this run). Read it before resuming.
       attribution, long text/missing avatar/emoji/CJK handling, no arbitrary
       client-side image fetches. COMMIT TIER 6.
 
-## Tier 7 — Offline/PWA + X bookmarks import (req 12, 5)
+## Tier 7 — Offline/PWA + X bookmarks import (req 12, 5) [DONE]
 
-- [ ] vite-plugin-pwa injectManifest; precache shell; bounded 50-item offline
+- [x] vite-plugin-pwa injectManifest; precache shell; bounded 50-item offline
       cache + eviction + quota handling + logout clear; never cache auth.
-- [ ] Offline bare-URL save queue (stable idempotency keys, retry on
+- [x] Offline bare-URL save queue (stable idempotency keys, retry on
       reconnect/launch). Android Web Share Target via SW; offline share
       survives restart.
-- [ ] Bookmarklet. iOS Shortcut: step-by-step instructions (no fake importable
+- [x] Bookmarklet. iOS Shortcut: step-by-step instructions (no fake importable
       artifact unless actually validated).
-- [ ] Bookmarks import: floating control on x.com/i/bookmarks (no dupes on SPA
+- [x] Bookmarks import: floating control on x.com/i/bookmarks (no dupes on SPA
       nav), incremental scroll capture, known-IDs paginated endpoint, batches
       ≤20 idempotent, counts UI, AbortController cancel, resume, bounded retry,
       deterministic end, per-item unless full thread captured, failed batch

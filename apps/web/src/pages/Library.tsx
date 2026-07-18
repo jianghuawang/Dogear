@@ -4,6 +4,7 @@ import type { LibraryFilter, LibraryView } from '@dogear/shared';
 import { useItems, useUpdateItem } from '../queries';
 import { ItemRow } from '../components/ItemRow';
 import { Empty, ErrorState, Loading } from '../components/States';
+import { syncOfflineCache } from '../lib/pwa';
 import { cn, isTextEntryTarget } from '../util';
 
 const FILTERS: Array<{ id: LibraryFilter; label: string }> = [
@@ -25,6 +26,13 @@ export function Library({ view, tag }: { view: LibraryView; tag?: string }): Rea
   useEffect(() => {
     setSelIdx((i) => Math.min(i, Math.max(0, items.length - 1)));
   }, [items.length]);
+
+  // After a successful library sync, refresh the bounded offline cache.
+  useEffect(() => {
+    if (view === 'inbox' && !tag && query.isSuccess && items.length > 0) {
+      syncOfflineCache(items.map((i) => i.id));
+    }
+  }, [view, tag, query.isSuccess, items]);
 
   const onKey = useCallback(
     (e: KeyboardEvent) => {

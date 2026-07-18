@@ -20,6 +20,7 @@ import {
   type UpdateItemRequest,
 } from '@dogear/shared';
 import { api, patch, post, put, ApiClientError } from './api';
+import { clearUserCaches, enqueueOfflineSave } from './lib/pwa';
 
 const Me = z.object({ id: z.number(), email: z.string() });
 const Ok = z.object({ ok: z.boolean() }).passthrough();
@@ -69,7 +70,10 @@ export function useLogout() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => api('/api/auth/logout', Ok, { method: 'POST' }),
-    onSuccess: () => qc.clear(),
+    onSuccess: () => {
+      qc.clear();
+      clearUserCaches(); // user-specific offline caches must not outlive the session
+    },
   });
 }
 
@@ -184,8 +188,22 @@ export function useSaveReaderPrefs() {
 export function useSaveUrl() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (url: string) =>
-      api('/api/save', z.object({ itemId: z.number(), title: z.string() }).passthrough(), post({ url, idempotencyKey: crypto.randomUUID() })),
+    mutationFn: async (url: string) => {
+      try {
+        return await api(
+          '/api/save',
+          z.object({ itemId: z.number(), title: z.string() }).passthrough(),
+          post({ url, idempotencyKey: crypto.randomUUID() })
+        );
+      } catch (err) {
+        if (err instanceof ApiClientError && err.status === 0) {
+          // Offline: queue durably in the service worker; retried on reconnect/launch.
+          enqueueOfflineSave(url);
+          throw new ApiClientError(0, 'queued_offline', 'You are offline — the save was queued and will retry automatically.');
+        }
+        throw err;
+      }
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['items'] });
       qc.invalidateQueries({ queryKey: keys.counts });

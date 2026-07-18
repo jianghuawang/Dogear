@@ -12,6 +12,7 @@ import {
 } from '@tanstack/react-router';
 import './styles.css';
 import { applyTheme } from './theme';
+import { installShareFlush } from './lib/pwa';
 import { useMe, useSaveUrl } from './queries';
 import { ApiClientError } from './api';
 import { Sidebar } from './components/Sidebar';
@@ -23,6 +24,7 @@ import { Reader } from './pages/Reader';
 import { Settings } from './pages/Settings';
 
 applyTheme();
+installShareFlush();
 
 const queryClient = new QueryClient({
   defaultOptions: {
