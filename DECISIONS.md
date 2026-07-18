@@ -1,0 +1,36 @@
+# Dogear — Decision Log
+
+Non-obvious product and architecture decisions, newest last.
+
+## D-001: Repo layout and prompt docs
+The directory contained only `doc/` with prior prompt drafts. `doc/prompt_v3.md`
+matches the authoritative run prompt; earlier drafts are kept for provenance.
+The monorepo is built at the repo root alongside `doc/`.
+
+## D-002: DOM implementation for server-side Readability
+Use `linkedom` rather than `jsdom` for server-side extraction: much smaller,
+no script execution surface, fast, and adequate for Readability + sanitization.
+Its API differences are wrapped behind one adapter module (documented type
+boundary, see req. constraint on third-party adapters).
+
+## D-003: SQLite access pattern
+`better-sqlite3` (synchronous) with Drizzle ORM. Synchronous calls are fine for
+a single-user-class self-hosted app; transactions are cheap and remove a whole
+class of async race bugs. WAL + busy_timeout enabled at boot.
+
+## D-004: Session and token hashing
+Session IDs and API tokens are 32-byte random values, stored as SHA-256 hashes.
+Argon2id is reserved for passwords; SHA-256 is sufficient for 256-bit random
+secrets (no dictionary attack surface) and keeps auth lookups O(1) per request.
+
+## D-005: Block model
+Articles parse into ordered semantic blocks (p, h1-h6, li groups, blockquote,
+pre, img, figure). Each block row: persistent autoincrement ID + content hash
+`sha256(normalizedType + "\n" + normalizedText)`. Re-save matches blocks by
+hash (and nearest display order when the same hash appears multiple times).
+Sequential index is display-order only.
+
+## D-006: TODO.md as handoff artifact
+Per user request mid-run: `TODO.md` is maintained as a resumable checklist so
+another agent can continue if this run is cut short. It mirrors the tier plan
+and is updated as work completes.
