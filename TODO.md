@@ -178,17 +178,17 @@ prompt for this run). Read it before resuming.
       YAML frontmatter, highlights as blockquotes, notes).
 - [x] Sanitized fixtures + round-trip tests + malicious archive tests. COMMIT TIER 8.
 
-## Tier 9 — OPTIONAL email webhook (only if everything above is COMPLETE)
+## Tier 9 — OPTIONAL email webhook  [OMITTED — documented in IMPLEMENTATION_STATUS.md]
 
 - [ ] POST /api/inbound (Cloudflare Email Workers + Mailgun), per-user secret
       slug, replay/size/attachment/remote-fetch/sanitization protections.
 
 ## Final gate (before claiming done)
 
-- [ ] pnpm install / typecheck / lint / build / test all green.
-- [ ] Fresh prod server: create owner → token → POST /api/save real article →
+- [x] pnpm install / typecheck / lint / build / test all green.
+- [x] Fresh prod server: create owner → token → POST /api/save real article →
       retrieve → search → restart → persisted.
-- [ ] Docker image builds; compose up; healthcheck OK; /data survives restart.
-- [ ] Seed script (req 14). README complete (req 15). Update
+- [x] Docker image builds; compose up; healthcheck OK; /data survives restart.
+- [x] Seed script (req 14). README complete (req 15). Update
       IMPLEMENTATION_STATUS.md — no PARTIAL/BLOCKED/IN PROGRESS/NOT STARTED
       before calling Dogear complete.
