@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { Hono } from 'hono';
 import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import {
@@ -17,6 +18,7 @@ import {
 import { blocks, itemTags, items, tags, tweets } from '../db/schema';
 import type { Db } from '../db/index';
 import { AppError } from '../lib/errors';
+import { removeItemAssets } from '../lib/archive-images';
 import { parseSnippet, searchItems } from '../lib/fts';
 import { parseBody, parseQuery, requireAuth, type AppEnv } from './middleware';
 
@@ -239,6 +241,13 @@ itemRoutes.delete('/items/:id', (c) => {
     db.delete(items).where(eq(items.id, row.id)).run();
     db.$client.prepare('DELETE FROM items_fts WHERE rowid = ?').run(row.id);
   });
+
+  try {
+    removeItemAssets(path.join(c.get('config').assetsDir, String(row.id)));
+  } catch (err) {
+    c.get('logger').error({ err, itemId: row.id }, 'failed to remove deleted item assets');
+  }
+
   return c.json({ ok: true });
 });
 

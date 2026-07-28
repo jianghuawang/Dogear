@@ -288,7 +288,7 @@ async function ingestArticle(
 
   try {
     const imageUrls = collectImageUrls(parsedBlocks, meta.leadImageUrl);
-    const { archived, failed } = await archiveImages(imageUrls, itemAssetsDir(config, itemId));
+    const { archived, failed } = await archiveImages(imageUrls, itemAssetsDir(config, itemId), meta.url);
     const allWarnings = [...warnings];
     if (failed.length > 0) allWarnings.push(`${failed.length} image(s) could not be archived`);
     writeArticleContent(db, userId, itemId, meta, parsedBlocks, archived, idempotencyKey, allWarnings);
@@ -452,7 +452,7 @@ export async function captureThread(
       if (t.quotedTweet?.avatarUrl) mediaUrls.push(t.quotedTweet.avatarUrl);
       for (const m of t.quotedTweet?.media ?? []) mediaUrls.push(m.url);
     }
-    const { archived, failed } = await archiveImages(mediaUrls, itemAssetsDir(config, itemId));
+    const { archived, failed } = await archiveImages(mediaUrls, itemAssetsDir(config, itemId), payload.url);
     const archivedByUrl = new Map(archived.map((a) => [a.originalUrl, a]));
     const localUrl = (u: string | null | undefined): string | null => {
       if (!u) return null;

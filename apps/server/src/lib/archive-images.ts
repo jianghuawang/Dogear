@@ -51,7 +51,12 @@ export interface ArchiveResult {
  * item's asset directory. On any thrown error the temp dir is removed, so a
  * failed transaction never leaves partial assets.
  */
-export async function archiveImages(urls: string[], itemAssetsDir: string): Promise<ArchiveResult> {
+export async function archiveImages(
+  urls: string[],
+  itemAssetsDir: string,
+  /** Page the images belong to — sent as Referer so hotlink-protected CDNs serve them. */
+  refererUrl?: string
+): Promise<ArchiveResult> {
   const unique = [...new Set(urls)].slice(0, MAX_IMAGES_PER_ITEM);
   const archived: ArchivedImage[] = [];
   const failed: string[] = [];
@@ -71,6 +76,7 @@ export async function archiveImages(urls: string[], itemAssetsDir: string): Prom
           maxCompressedBytes: Math.min(MAX_PER_FILE_BYTES, MAX_TOTAL_BYTES - totalBytes),
           maxDecompressedBytes: MAX_PER_FILE_BYTES,
           expectedMime: ['image/'],
+          headers: refererUrl ? { referer: refererUrl } : {},
         });
         const sniffed = sniffRasterImage(res.body);
         if (!sniffed) {

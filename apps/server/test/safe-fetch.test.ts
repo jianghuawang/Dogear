@@ -1,7 +1,7 @@
 import http from 'node:http';
 import zlib from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { safeFetch, SafeFetchError, ssrfTestHooks, validateRemoteUrl } from '../src/lib/safe-fetch';
+import { isFakeIpDnsAnswer, safeFetch, SafeFetchError, ssrfTestHooks, validateRemoteUrl } from '../src/lib/safe-fetch';
 
 /**
  * Fixture server on loopback. The SSRF guard blocks loopback by design, so
@@ -114,6 +114,27 @@ describe('validateRemoteUrl', () => {
     expect(await reason(validateRemoteUrl('http://[::1]/'))).toBe('blocked_ip');
     expect(await reason(validateRemoteUrl('http://[fe80::1]/'))).toBe('blocked_ip');
     expect(await reason(validateRemoteUrl('http://[::ffff:192.168.0.1]/'))).toBe('blocked_ip');
+  });
+
+  it('still rejects literal fake-IP-range targets (exemption is DNS-answer-only)', async () => {
+    expect(await reason(validateRemoteUrl('http://198.18.2.246/'))).toBe('blocked_ip');
+    expect(await reason(validateRemoteUrl('http://198.19.0.1/'))).toBe('blocked_ip');
+  });
+});
+
+describe('isFakeIpDnsAnswer', () => {
+  it('recognizes answers entirely within 198.18.0.0/15', () => {
+    expect(isFakeIpDnsAnswer(['198.18.2.246'])).toBe(true);
+    expect(isFakeIpDnsAnswer(['198.18.0.1', '198.19.255.254'])).toBe(true);
+  });
+
+  it('rejects empty, mixed, and out-of-range answers', () => {
+    expect(isFakeIpDnsAnswer([])).toBe(false);
+    expect(isFakeIpDnsAnswer(['198.18.0.1', '93.184.216.34'])).toBe(false);
+    expect(isFakeIpDnsAnswer(['198.20.0.1'])).toBe(false);
+    expect(isFakeIpDnsAnswer(['198.17.0.1'])).toBe(false);
+    expect(isFakeIpDnsAnswer(['10.0.0.1'])).toBe(false);
+    expect(isFakeIpDnsAnswer(['::ffff:198.18.0.1'])).toBe(false); // v6 forms stay strict
   });
 });
 

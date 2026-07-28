@@ -92,6 +92,37 @@ function replaceYoutubeEmbeds(document: LinkedomDoc): void {
   }
 }
 
+/** Lazy-loading placeholder srcs (spacer pixels, inline data URIs) — never the real image. */
+function isPlaceholderSrc(src: string): boolean {
+  return src.startsWith('data:') || src.startsWith('blob:') || src.startsWith('about:');
+}
+
+function firstSrcsetUrl(srcset: string | null): string | null {
+  if (!srcset) return null;
+  const first = srcset.split(',')[0]?.trim().split(/\s+/)[0];
+  return first || null;
+}
+
+/**
+ * Pick the real image URL. Lazy-loading libraries leave a placeholder in
+ * `src` and stash the actual URL in data-* attributes or srcset, so the first
+ * non-placeholder candidate wins.
+ */
+function bestImgSrc(img: LinkedomDoc): string | null {
+  const candidates: Array<string | null> = [
+    img.getAttribute('src'),
+    img.getAttribute('data-src'),
+    img.getAttribute('data-original'),
+    img.getAttribute('data-lazy-src'),
+    firstSrcsetUrl(img.getAttribute('srcset')),
+    firstSrcsetUrl(img.getAttribute('data-srcset')),
+  ];
+  for (const c of candidates) {
+    if (c && !isPlaceholderSrc(c)) return c;
+  }
+  return null;
+}
+
 /** Resolve relative a[href] and img[src] against the final response URL. */
 function resolveUrls(rootEl: LinkedomDoc, baseUrl: string): void {
   for (const a of Array.from(rootEl.querySelectorAll('a[href]')) as LinkedomDoc[]) {
@@ -104,7 +135,7 @@ function resolveUrls(rootEl: LinkedomDoc, baseUrl: string): void {
     }
   }
   for (const img of Array.from(rootEl.querySelectorAll('img')) as LinkedomDoc[]) {
-    const src = img.getAttribute('src') ?? img.getAttribute('data-src') ?? '';
+    const src = bestImgSrc(img);
     if (!src) {
       img.remove();
       continue;
@@ -137,7 +168,14 @@ function elementToBlocks(el: LinkedomDoc, out: ParsedBlock[]): void {
       out.push(makeBlock(mapped, html, text || (img.getAttribute('alt') ?? '')));
       return;
     }
-    if (!text && mapped !== 'table') return; // skip empty blocks
+    if (!text && mapped !== 'table') {
+      // No text, but a text-tagged wrapper (<p><img></p> is common blog
+      // markup) may still carry images — keep those as image blocks.
+      for (const img of Array.from(el.querySelectorAll('img')) as LinkedomDoc[]) {
+        out.push(makeBlock('image', img.outerHTML ?? '', img.getAttribute('alt') ?? ''));
+      }
+      return;
+    }
     out.push(makeBlock(mapped, html, text));
     return;
   }
