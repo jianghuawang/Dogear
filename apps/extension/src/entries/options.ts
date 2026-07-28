@@ -1,3 +1,4 @@
+import { requestServerAccess, serverOriginPattern } from '../lib/server-access';
 import { loadSettings, normalizeServerUrl, saveSettings } from '../lib/settings';
 import type { QueuedOperation } from '../lib/types';
 
@@ -35,29 +36,32 @@ async function persist(): Promise<{ serverUrl: string; token: string } | null> {
     setStatus('API token is required.', false);
     return null;
   }
+  const originPattern = serverOriginPattern(serverUrl);
+  const granted = originPattern ? await requestServerAccess(serverUrl).catch(() => false) : false;
+  if (!granted) {
+    setStatus(`Permission for ${originPattern ?? serverUrl} was not granted. Dogear cannot reach the server without it.`, false);
+    return null;
+  }
   serverInput.value = serverUrl;
   await saveSettings({ serverUrl, token });
   return { serverUrl, token };
 }
 
 $<HTMLButtonElement>('save').addEventListener('click', () => {
-  void persist().then((s) => {
-    if (s) setStatus('Saved.', true);
-  });
+  void persist()
+    .then(async (settings) => {
+      if (!settings) return;
+      setStatus('Saved.', true);
+      await sendQueueMessage('dogear-queue-retry-auth');
+      await renderQueue(await sendQueueMessage('dogear-queue-pump'));
+    })
+    .catch((err) => setStatus(`Could not save settings: ${err instanceof Error ? err.message : 'unknown error'}`, false));
 });
 
 $<HTMLButtonElement>('test').addEventListener('click', () => {
   void (async () => {
     const s = await persist();
     if (!s) return;
-
-    // Request host permission for exactly the configured origin — never blanket access.
-    const originPattern = `${s.serverUrl}/*`;
-    const granted = await chrome.permissions.request({ origins: [originPattern] }).catch(() => false);
-    if (!granted) {
-      setStatus(`Permission for ${originPattern} was not granted. Dogear cannot reach the server without it.`, false);
-      return;
-    }
 
     try {
       const health = await fetch(`${s.serverUrl}/api/health`);
@@ -76,19 +80,21 @@ $<HTMLButtonElement>('test').addEventListener('click', () => {
       }
       const user = (await me.json()) as { email?: string };
       setStatus(`Connected as ${user.email ?? 'unknown user'} ✓`, true);
-      void sendQueueMessage('dogear-queue-pump').then(renderQueue);
+      await sendQueueMessage('dogear-queue-retry-auth');
+      await renderQueue(await sendQueueMessage('dogear-queue-pump'));
     } catch (err) {
       setStatus(
         `Could not reach ${s.serverUrl}: ${err instanceof Error ? err.message : 'network error'}. Check the URL, TLS certificate, and that the server is running.`,
         false
       );
     }
-  })();
+  })().catch((err) => setStatus(`Connection test failed: ${err instanceof Error ? err.message : 'unknown error'}`, false));
 });
 
 async function sendQueueMessage(type: string, id?: string): Promise<QueuedOperation[]> {
   const res = (await chrome.runtime.sendMessage({ type, id })) as QueuedOperation[] | null;
-  return res ?? [];
+  if (!res) throw new Error('The extension background worker did not respond');
+  return res;
 }
 
 async function renderQueue(ops: QueuedOperation[]): Promise<void> {
@@ -96,7 +102,7 @@ async function renderQueue(ops: QueuedOperation[]): Promise<void> {
   if (ops.length === 0) {
     const p = document.createElement('p');
     p.style.cssText = 'font-size:13px;color:#a8a29e';
-    p.textContent = 'Queue is empty — everything is saved.';
+    p.textContent = 'Queue is empty — no captures are waiting for server confirmation.';
     queueEl.appendChild(p);
     return;
   }
@@ -113,11 +119,15 @@ async function renderQueue(ops: QueuedOperation[]): Promise<void> {
     meta.textContent = `${op.kind} · ${op.attempts} attempt(s)${op.lastError ? ` · ${op.lastError}` : ''}`;
     const retry = document.createElement('button');
     retry.textContent = 'Retry now';
-    retry.addEventListener('click', () => void sendQueueMessage('dogear-queue-retry', op.id).then(renderQueue));
+    retry.addEventListener('click', () => {
+      void sendQueueMessage('dogear-queue-retry', op.id).then(renderQueue).catch((err) => setStatus(err instanceof Error ? err.message : 'Queue retry failed', false));
+    });
     const remove = document.createElement('button');
     remove.className = 'secondary';
     remove.textContent = 'Delete';
-    remove.addEventListener('click', () => void sendQueueMessage('dogear-queue-remove', op.id).then(renderQueue));
+    remove.addEventListener('click', () => {
+      void sendQueueMessage('dogear-queue-remove', op.id).then(renderQueue).catch((err) => setStatus(err instanceof Error ? err.message : 'Queue removal failed', false));
+    });
     div.append(badge, title, meta, retry, remove);
     queueEl.appendChild(div);
   }

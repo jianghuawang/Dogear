@@ -1,6 +1,7 @@
 import type { CapturedTweet, QuotedTweet, TweetEntity, TweetMedia } from '@dogear/shared';
 import {
   isPromoted,
+  isShowMoreLink,
   queryAvatarImage,
   queryLikeCount,
   queryPermalinkAnchor,
@@ -33,7 +34,9 @@ export class TweetExtractionError extends Error {
   }
 }
 
-export type ExtractResult = { ok: true; tweet: CapturedTweet } | { ok: false; error: TweetExtractionError };
+export type ExtractResult =
+  | { ok: true; tweet: CapturedTweet; /** True when X truncated the text behind an inline "Show more" link. */ truncated: boolean }
+  | { ok: false; error: TweetExtractionError };
 
 const cp = (s: string): string[] => [...s];
 
@@ -61,8 +64,9 @@ export function parseMetric(ariaLabel: string | null): number | null {
  * preserving displayed-text ↔ destination pairs. Offsets are Unicode code
  * points into the returned text.
  */
-export function extractTextAndEntities(textEl: Element): { text: string; entities: TweetEntity[] } {
+export function extractTextAndEntities(textEl: Element): { text: string; entities: TweetEntity[]; truncated: boolean } {
   let text = '';
+  let truncated = false;
   const entities: TweetEntity[] = [];
 
   const walk = (node: Node): void => {
@@ -74,6 +78,11 @@ export function extractTextAndEntities(textEl: Element): { text: string; entitie
     const el = node as Element;
     const tag = el.tagName.toLowerCase();
 
+    if (isShowMoreLink(el)) {
+      // The "Show more" affordance on truncated long posts is not content.
+      truncated = true;
+      return;
+    }
     if (tag === 'img') {
       // Emoji are rendered as <img alt="🎉">.
       text += el.getAttribute('alt') ?? '';
@@ -101,7 +110,7 @@ export function extractTextAndEntities(textEl: Element): { text: string; entitie
   };
 
   for (const child of Array.from(textEl.childNodes)) walk(child);
-  return { text, entities };
+  return { text, entities, truncated };
 }
 
 /** Extract author display name + handle from a User-Name block. */
@@ -150,7 +159,7 @@ function extractMedia(article: Element, excludeWithin: Element | null): TweetMed
 function extractCore(
   container: Element,
   opts: { excludeQuoted?: Element | null } = {}
-): Omit<QuotedTweet, 'entities' | 'media'> & { entities: TweetEntity[]; media: TweetMedia[] } {
+): Omit<QuotedTweet, 'entities' | 'media'> & { entities: TweetEntity[]; media: TweetMedia[]; textTruncated: boolean } {
   const quoted = opts.excludeQuoted ?? null;
 
   const permalinkAnchor = queryPermalinkAnchor(container, quoted);
@@ -172,8 +181,9 @@ function extractCore(
   const textEl = queryTweetText(container, quoted);
   let text = '';
   let entities: TweetEntity[] = [];
+  let textTruncated = false;
   if (textEl) {
-    ({ text, entities } = extractTextAndEntities(textEl));
+    ({ text, entities, truncated: textTruncated } = extractTextAndEntities(textEl));
   }
 
   const avatarImg = queryAvatarImage(container, quoted);
@@ -191,6 +201,7 @@ function extractCore(
     media: extractMedia(container, quoted),
     likeCount: parseMetric(queryLikeCount(container)),
     repostCount: parseMetric(queryRetweetCount(container)),
+    textTruncated,
   };
 }
 
@@ -204,13 +215,13 @@ export function extractTweet(article: Element): ExtractResult {
       return { ok: false, error: new TweetExtractionError('Promoted content is excluded', 'promoted') };
     }
     const quotedContainer = queryQuotedTweetContainer(article);
-    const core = extractCore(article, { excludeQuoted: quotedContainer });
+    const { textTruncated, ...core } = extractCore(article, { excludeQuoted: quotedContainer });
 
     let quotedTweet: QuotedTweet | null = null;
     let quotedTweetId: string | null = null;
     if (quotedContainer) {
       try {
-        const q = extractCore(quotedContainer);
+        const { textTruncated: _quotedTruncated, ...q } = extractCore(quotedContainer);
         quotedTweet = q;
         quotedTweetId = q.tweetId;
       } catch {
@@ -226,6 +237,7 @@ export function extractTweet(article: Element): ExtractResult {
     return {
       ok: true,
       tweet: { ...core, quotedTweet, quotedTweetId, replyToTweetId: null, parentTweetId: null },
+      truncated: textTruncated,
     };
   } catch (err) {
     if (err instanceof TweetExtractionError) return { ok: false, error: err };

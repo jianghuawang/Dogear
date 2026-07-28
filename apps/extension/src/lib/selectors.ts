@@ -150,6 +150,55 @@ export function queryQuotedTweetContainer(article: Element): Element | null {
   return null;
 }
 
+/**
+ * Inline "Show more" link X appends inside tweetText when a long post is
+ * truncated (timeline cards, and thread continuation tweets on detail pages).
+ * It is a navigation affordance, not tweet content — extraction must skip it
+ * and flag the tweet as truncated.
+ */
+export const SHOW_MORE_LINK_SELECTORS = ['a[data-testid="tweet-text-show-more-link"]', 'button[data-testid="tweet-text-show-more-link"]'];
+
+export function isShowMoreLink(el: Element): boolean {
+  return SHOW_MORE_LINK_SELECTORS.some((sel) => {
+    try {
+      return el.matches(sel);
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * X long-form "Articles" (premium posts) render their body in a rich-text
+ * reader container instead of tweetText. When present on a /status/ page,
+ * thread extraction cannot see the body — capture must fall back to the
+ * Readability article path.
+ */
+export function queryLongformArticle(root: ParentNode): Element | null {
+  // The reader BODY nests inside article[data-testid="tweet"] on real read
+  // pages (verified against live X DOM 2026-07), so these must match even
+  // with a tweet-article ancestor. Preview cards never carry these testids.
+  const body = first(root, [
+    '[data-testid="twitterArticleRichTextView"]',
+    '[data-testid="longformRichTextComponent"]',
+    '[data-testid="twitterArticleReadView"]',
+    '[data-testid="twitterArticleReader"]',
+  ]);
+  if (body) return body;
+  // Generic fallback for renamed testids. Here article CARDS embedded in
+  // ordinary tweets (cover image, title chip…) would match too, and those DO
+  // sit inside a tweet <article> on timelines — exclude them.
+  for (const el of all(root, ['[data-testid^="twitterArticle"]'])) {
+    if (!closestTweetArticle(el)) return el;
+  }
+  return null;
+}
+
+/** Title of an X long-form article on its read page. */
+export function queryArticleTitle(root: ParentNode): Element | null {
+  return first(root, ['[data-testid="twitter-article-title"]', 'main h1', 'h1']);
+}
+
 // ── Metrics (optional; NEVER used as identity) ──────────────────────────
 
 export function queryLikeCount(article: ParentNode): string | null {

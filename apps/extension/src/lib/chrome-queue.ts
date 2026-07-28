@@ -1,4 +1,5 @@
 import { CaptureQueue, classifyResponse, type QueueStorage } from './queue';
+import { hasServerAccess } from './server-access';
 import { loadSettings } from './settings';
 import type { QueuedOperation, SendOutcome } from './types';
 
@@ -16,15 +17,15 @@ const storage: QueueStorage = {
     try {
       const data = await chrome.storage.local.get(STORAGE_KEY);
       return (data[STORAGE_KEY] as QueuedOperation[] | undefined) ?? [];
-    } catch {
-      return [];
+    } catch (err) {
+      await setBadge('✗', '#b91c1c', 'Dogear: storage failure — queued captures are unavailable');
+      throw err;
     }
   },
   async write(ops) {
     try {
       await chrome.storage.local.set({ [STORAGE_KEY]: ops });
     } catch (err) {
-      // Storage failure must be explicit: surface via badge, keep in-memory.
       await setBadge('✗', '#b91c1c', 'Dogear: storage failure — captures may be lost');
       throw err;
     }
@@ -35,6 +36,9 @@ async function send(op: QueuedOperation): Promise<SendOutcome> {
   const settings = await loadSettings();
   if (!settings.serverUrl || !settings.token) {
     return { kind: 'auth', detail: 'Extension is not configured (server URL / token missing)' };
+  }
+  if (!(await hasServerAccess(settings.serverUrl).catch(() => false))) {
+    return { kind: 'auth', detail: `Server access is not granted for ${settings.serverUrl}; open Options and save the connection again` };
   }
   const path = op.kind === 'capture' ? '/api/captures' : '/api/save';
   let res: Response;

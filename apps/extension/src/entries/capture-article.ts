@@ -85,4 +85,8 @@ void chrome.runtime
     else if (res?.status === 'permanent-error') toast(`Dogear: not saved — ${res.error ?? 'rejected by server'}. See Options → queue.`, false);
     else if (res?.ok) toast('Dogear: queued — will retry until the server confirms', true);
     else toast('Dogear: capture failed — check the extension badge', false);
+  })
+  .catch((err) => {
+    if (!extracted.ok) return;
+    toast(`Dogear: capture failed — ${err instanceof Error ? err.message : 'extension background unavailable'}`, false);
   });

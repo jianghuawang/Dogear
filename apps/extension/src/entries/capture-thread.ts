@@ -4,6 +4,7 @@ import {
   closestTimelineCell,
   isSectionBreakCell,
   queryFirstThreadCursorCell,
+  queryLongformArticle,
   queryThreadCursorButton,
   queryTweetArticles,
 } from '../lib/selectors';
@@ -59,7 +60,7 @@ function mountPill(): PillControls {
   };
 }
 
-function collectVisible(): { ordered: OrderedTweet[]; errors: number } {
+function collectVisible(truncatedIds: Set<string>): { ordered: OrderedTweet[]; errors: number } {
   const articles = queryTweetArticles(document);
   const ordered: OrderedTweet[] = [];
   let errors = 0;
@@ -88,6 +89,7 @@ function collectVisible(): { ordered: OrderedTweet[]; errors: number } {
 
     const result = extractTweet(article);
     if (result.ok) {
+      if (result.truncated) truncatedIds.add(result.tweet.tweetId);
       ordered.push({ tweet: result.tweet, afterSectionBreak: sectionBreakPending });
       sectionBreakPending = false;
     } else if (result.error.field !== 'promoted') {
@@ -107,9 +109,21 @@ async function captureThread(): Promise<void> {
     return;
   }
 
+  // X long-form "Articles" render their body outside tweetText — thread
+  // extraction cannot capture it. Hand the page to the Readability article
+  // path instead of failing (or saving just the caption).
+  if (queryLongformArticle(document)) {
+    void chrome.runtime.sendMessage({
+      type: 'dogear-thread-extracted',
+      result: { ok: false, error: 'This is an X long-form article page', fallbackToArticle: true },
+    });
+    return;
+  }
+
   const pill = mountPill();
   const state = newChainState();
   const warnings: string[] = [];
+  const truncatedIds = new Set<string>();
   let extractionErrors = 0;
   let idleScrolls = 0;
   let cursorClicks = 0;
@@ -121,7 +135,7 @@ async function captureThread(): Promise<void> {
         cancelled = true;
         break;
       }
-      const { ordered, errors } = collectVisible();
+      const { ordered, errors } = collectVisible(truncatedIds);
       extractionErrors += errors;
       const added = feedChain(state, rootTweetId, ordered, MAX_TWEETS);
       pill.update(`Dogear: capturing thread… ${state.chain.size} tweet(s)`);
@@ -172,6 +186,12 @@ async function captureThread(): Promise<void> {
     );
   }
   if (extractionErrors > 0) warnings.push(`${extractionErrors} tweet(s) on the page could not be parsed and were skipped.`);
+  const truncatedInChain = tweets.filter((t) => truncatedIds.has(t.tweetId));
+  if (truncatedInChain.length > 0) {
+    warnings.push(
+      `${truncatedInChain.length} tweet(s) were truncated by X ("Show more") — open each on its own page and save again for full text.`
+    );
+  }
   if (cursorClicks >= MAX_CURSOR_CLICKS) {
     warnings.push(`Stopped after expanding ${MAX_CURSOR_CLICKS} "Show more" sections — the thread may continue on X.`);
   }

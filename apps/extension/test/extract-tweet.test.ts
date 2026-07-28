@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { CapturedTweet } from '@dogear/shared';
 import { extractTweet, extractTextAndEntities, parseMetric, tweetIdFromPermalink } from '../src/lib/extract-tweet';
 import { chainTweets, feedChain, newChainState, type OrderedTweet } from '../src/lib/thread-chain';
-import { isPromoted, isSectionBreakCell, isThreadCursorCell, queryTweetArticles } from '../src/lib/selectors';
+import { isPromoted, isSectionBreakCell, isThreadCursorCell, queryLongformArticle, queryTweetArticles } from '../src/lib/selectors';
 
 const FIXTURE = fs.readFileSync(path.join(__dirname, 'fixtures', 'tweet-page.html'), 'utf8');
 
@@ -20,7 +20,7 @@ const cpSlice = (s: string, a: number, b: number) => [...s].slice(a, b).join('')
 
 describe('tweet extraction from the static HTML fixture', () => {
   it('finds all tweet articles', () => {
-    expect(articles.length).toBe(6);
+    expect(articles.length).toBe(7);
   });
 
   it('extracts the root tweet fully (entities, emoji, media, metrics, Unicode)', () => {
@@ -86,6 +86,23 @@ describe('tweet extraction from the static HTML fixture', () => {
     expect(res.ok).toBe(false);
     if (res.ok) return;
     expect(res.error.field).toBe('tweetId');
+  });
+
+  it('strips the inline "Show more" link from truncated long posts and flags truncation', () => {
+    const res = extractTweet(articles[6]!);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.truncated).toBe(true);
+    expect(res.tweet.text).toBe('This long post gets cut off by X right about here…');
+    // The show-more navigation link must NOT be captured as a URL entity.
+    expect(res.tweet.entities).toEqual([]);
+  });
+
+  it('reports truncated=false for fully rendered tweets', () => {
+    const res = extractTweet(articles[0]!);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.truncated).toBe(false);
   });
 
   it('detects section-break cells', () => {
@@ -221,6 +238,31 @@ describe('helpers', () => {
     const { text, entities } = extractTextAndEntities(div);
     expect(text).toBe('see example.com/full-path');
     expect(entities[0]).toMatchObject({ kind: 'url', display: 'example.com/full-path', href: 'https://t.co/xyz' });
+  });
+});
+
+describe('long-form article detection', () => {
+  it('detects the long-form reader body but never article cards inside tweets', () => {
+    const host = document.createElement('div');
+    host.innerHTML = '<article data-testid="tweet"><div data-testid="twitterArticleCoverImage"></div></article>';
+    expect(queryLongformArticle(host)).toBeNull();
+
+    host.innerHTML = '<div data-testid="twitterArticleRichTextView"><p>Body</p></div>';
+    expect(queryLongformArticle(host)).not.toBeNull();
+  });
+
+  it('detects the reader body even when nested inside a tweet article (real read-page layout)', () => {
+    const host = document.createElement('div');
+    host.innerHTML =
+      '<article data-testid="tweet"><div data-testid="twitterArticleReadView">' +
+      '<div data-testid="twitterArticleRichTextView"><p>Body</p></div></div></article>';
+    const found = queryLongformArticle(host);
+    expect(found).not.toBeNull();
+    expect(found?.getAttribute('data-testid')).toBe('twitterArticleRichTextView');
+  });
+
+  it('does not fire on ordinary tweet pages', () => {
+    expect(queryLongformArticle(document)).toBeNull();
   });
 });
 

@@ -137,6 +137,49 @@ describe('CaptureQueue', () => {
     await h.queue.enqueue(makeOp());
     expect(h.storage.data.length).toBe(1);
   });
+
+  it('persists a second enqueue before a slow first send resolves', async () => {
+    let releaseSend!: (outcome: SendOutcome) => void;
+    let sendStarted!: () => void;
+    const started = new Promise<void>((resolve) => {
+      sendStarted = resolve;
+    });
+    const sendOutcome = new Promise<SendOutcome>((resolve) => {
+      releaseSend = resolve;
+    });
+    const storage = fakeStorage();
+    const queue = new CaptureQueue({
+      storage,
+      send: () => {
+        sendStarted();
+        return sendOutcome;
+      },
+      now: () => 1_000_000,
+      random: () => 0.5,
+    });
+
+    await queue.enqueue(makeOp('op-1'));
+    const processing = queue.process();
+    await started;
+    await queue.enqueue(makeOp('op-2'));
+    expect(storage.data.map((op) => op.id)).toEqual(['op-1', 'op-2']);
+
+    releaseSend({ kind: 'ok', detail: '' });
+    await processing;
+    expect(storage.data.map((op) => op.id)).toEqual(['op-2']);
+  });
+
+  it('serializes retry and remove mutations', async () => {
+    const h = harness([], [
+      { ...makeOp('auth'), attempts: 2, nextAttemptAt: 1, status: 'auth-error', lastError: '401' },
+      { ...makeOp('remove'), attempts: 0, nextAttemptAt: 1, status: 'queued', lastError: null },
+    ]);
+
+    await Promise.all([h.queue.retryAuthNow(), h.queue.remove('remove')]);
+
+    expect(h.storage.data).toHaveLength(1);
+    expect(h.storage.data[0]).toMatchObject({ id: 'auth', status: 'queued', attempts: 0, lastError: null });
+  });
 });
 
 describe('backoffDelay', () => {

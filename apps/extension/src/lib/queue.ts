@@ -31,52 +31,90 @@ export function backoffDelay(attempts: number, random: number): number {
 }
 
 export class CaptureQueue {
+  private mutationTail: Promise<void> = Promise.resolve();
   private processing = false;
 
   constructor(private readonly deps: QueueDeps) {}
 
+  private mutate<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.mutationTail.then(operation, operation);
+    this.mutationTail = result.then(
+      () => undefined,
+      () => undefined
+    );
+    return result;
+  }
+
   /** Durably store an operation. MUST complete before any network attempt. */
-  async enqueue(op: Omit<QueuedOperation, 'attempts' | 'nextAttemptAt' | 'status' | 'lastError'>): Promise<void> {
-    const ops = await this.deps.storage.read();
-    if (ops.some((o) => o.id === op.id)) return; // already stored
-    ops.push({ ...op, attempts: 0, nextAttemptAt: this.deps.now(), status: 'queued', lastError: null });
-    await this.deps.storage.write(ops);
-    this.deps.onStateChange?.(ops);
+  enqueue(op: Omit<QueuedOperation, 'attempts' | 'nextAttemptAt' | 'status' | 'lastError'>): Promise<void> {
+    return this.mutate(async () => {
+      const ops = await this.deps.storage.read();
+      if (ops.some((existing) => existing.id === op.id)) return;
+      ops.push({ ...op, attempts: 0, nextAttemptAt: this.deps.now(), status: 'queued', lastError: null });
+      await this.deps.storage.write(ops);
+      this.deps.onStateChange?.(ops);
+    });
   }
 
   async list(): Promise<QueuedOperation[]> {
+    await this.mutationTail;
     return this.deps.storage.read();
   }
 
-  /** Re-queue a parked (auth/permanent) operation for manual retry. */
-  async retryNow(id: string): Promise<void> {
-    const ops = await this.deps.storage.read();
-    const op = ops.find((o) => o.id === id);
-    if (!op) return;
-    op.status = 'queued';
-    op.attempts = 0;
-    op.nextAttemptAt = this.deps.now();
-    op.lastError = null;
-    await this.deps.storage.write(ops);
-    this.deps.onStateChange?.(ops);
+  /** Re-queue any parked operation for manual retry. */
+  retryNow(id: string): Promise<void> {
+    return this.mutate(async () => {
+      const ops = await this.deps.storage.read();
+      const op = ops.find((candidate) => candidate.id === id);
+      if (!op) return;
+      op.status = 'queued';
+      op.attempts = 0;
+      op.nextAttemptAt = this.deps.now();
+      op.lastError = null;
+      await this.deps.storage.write(ops);
+      this.deps.onStateChange?.(ops);
+    });
   }
 
-  async remove(id: string): Promise<void> {
-    const ops = (await this.deps.storage.read()).filter((o) => o.id !== id);
-    await this.deps.storage.write(ops);
-    this.deps.onStateChange?.(ops);
+  /** Re-queue all authentication-blocked operations after credentials change. */
+  retryAuthNow(): Promise<void> {
+    return this.mutate(async () => {
+      const ops = await this.deps.storage.read();
+      let changed = false;
+      for (const op of ops) {
+        if (op.status !== 'auth-error') continue;
+        op.status = 'queued';
+        op.attempts = 0;
+        op.nextAttemptAt = this.deps.now();
+        op.lastError = null;
+        changed = true;
+      }
+      if (!changed) return;
+      await this.deps.storage.write(ops);
+      this.deps.onStateChange?.(ops);
+    });
+  }
+
+  remove(id: string): Promise<void> {
+    return this.mutate(async () => {
+      const existing = await this.deps.storage.read();
+      const ops = existing.filter((op) => op.id !== id);
+      if (ops.length === existing.length) return;
+      await this.deps.storage.write(ops);
+      this.deps.onStateChange?.(ops);
+    });
   }
 
   /**
-   * Process all due queued operations once. Returns the epoch ms of the next
-   * scheduled attempt, or null when nothing is pending.
+   * Process all due queued operations once. Network requests run outside the
+   * mutation lock so new captures can become durable while a request is slow.
    */
   async process(): Promise<number | null> {
     if (this.processing) return null;
     this.processing = true;
     try {
-      let ops = await this.deps.storage.read();
-      for (const op of ops) {
+      const snapshot = await this.list();
+      for (const op of snapshot) {
         if (op.status !== 'queued' || op.nextAttemptAt > this.deps.now()) continue;
 
         let outcome: SendOutcome;
@@ -86,40 +124,43 @@ export class CaptureQueue {
           outcome = { kind: 'retryable', detail: err instanceof Error ? err.message : 'network error' };
         }
 
-        ops = await this.deps.storage.read(); // re-read: enqueues may have happened
-        const current = ops.find((o) => o.id === op.id);
-        if (!current) continue;
+        await this.mutate(async () => {
+          let ops = await this.deps.storage.read();
+          const current = ops.find((candidate) => candidate.id === op.id);
+          if (!current) return;
 
-        switch (outcome.kind) {
-          case 'ok':
-            // Delete only after acknowledged success.
-            ops = ops.filter((o) => o.id !== op.id);
-            break;
-          case 'auth':
-            current.status = 'auth-error';
-            current.lastError = outcome.detail;
-            break;
-          case 'permanent':
-            current.status = 'permanent-error';
-            current.lastError = outcome.detail;
-            break;
-          case 'retryable':
-            current.attempts += 1;
-            current.lastError = outcome.detail;
-            if (current.attempts >= MAX_RETRYABLE_ATTEMPTS) {
+          switch (outcome.kind) {
+            case 'ok':
+              // Delete only after acknowledged success.
+              ops = ops.filter((candidate) => candidate.id !== op.id);
+              break;
+            case 'auth':
+              current.status = 'auth-error';
+              current.lastError = outcome.detail;
+              break;
+            case 'permanent':
               current.status = 'permanent-error';
-            } else {
-              current.nextAttemptAt = this.deps.now() + backoffDelay(current.attempts, this.deps.random());
-            }
-            break;
-        }
-        await this.deps.storage.write(ops);
-        this.deps.onStateChange?.(ops);
+              current.lastError = outcome.detail;
+              break;
+            case 'retryable':
+              current.attempts += 1;
+              current.lastError = outcome.detail;
+              if (current.attempts >= MAX_RETRYABLE_ATTEMPTS) {
+                current.status = 'permanent-error';
+              } else {
+                current.nextAttemptAt = this.deps.now() + backoffDelay(current.attempts, this.deps.random());
+              }
+              break;
+          }
+          await this.deps.storage.write(ops);
+          this.deps.onStateChange?.(ops);
+        });
       }
 
-      const pending = ops.filter((o) => o.status === 'queued');
+      const ops = await this.list();
+      const pending = ops.filter((op) => op.status === 'queued');
       if (pending.length === 0) return null;
-      return Math.min(...pending.map((o) => o.nextAttemptAt));
+      return Math.min(...pending.map((op) => op.nextAttemptAt));
     } finally {
       this.processing = false;
     }

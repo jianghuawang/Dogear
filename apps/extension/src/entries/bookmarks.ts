@@ -1,9 +1,13 @@
 import type { CapturedTweet, ThreadCapture } from '@dogear/shared';
-import { extractTweet } from '../lib/extract-tweet';
-import { closestTweetArticle, queryTweetArticles } from '../lib/selectors';
+import { extractTweet, type ExtractResult } from '../lib/extract-tweet';
+import { DOGEAR_AMBER, dogearPaw } from '../lib/paw';
+import { closestTweetArticle, queryLongformArticle, queryTweetArticles } from '../lib/selectors';
 
 /**
- * X bookmarks import (requirement 5). Content script on x.com / twitter.com;
+ * X content script: bookmarks import, right-click tweet save, and a per-tweet
+ * paw save button on every tweet's action bar.
+ *
+ * Bookmarks import (requirement 5): content script on x.com / twitter.com;
  * injects ONE floating "Import to Dogear" control on /i/bookmarks (surviving
  * SPA navigation without duplication), captures visible tweets incrementally
  * while scrolling, skips known tweet ids from the server, uploads idempotent
@@ -74,11 +78,15 @@ async function uploadBatch(captures: ThreadCapture[], signal: AbortSignal): Prom
 
 /** Verify server + token before scrolling; failures abort with a clear reason. */
 async function preflight(): Promise<string | null> {
-  const res = (await chrome.runtime.sendMessage({ type: 'dogear-preflight' })) as
-    | { ok: boolean; error?: string }
-    | null;
-  if (!res) return 'The extension background worker did not respond — reload the extension.';
-  return res.ok ? null : (res.error ?? 'Server check failed');
+  try {
+    const res = (await chrome.runtime.sendMessage({ type: 'dogear-preflight' })) as
+      | { ok: boolean; error?: string }
+      | null;
+    if (!res) return 'The extension background worker did not respond — reload the extension.';
+    return res.ok ? null : (res.error ?? 'Server check failed');
+  } catch (err) {
+    return `The extension background worker failed: ${err instanceof Error ? err.message : 'unknown error'}`;
+  }
 }
 
 function tweetToCapture(tweet: CapturedTweet): ThreadCapture {
@@ -235,11 +243,13 @@ function mountButton(): void {
   if (document.getElementById(BUTTON_ID)) return; // never duplicated on SPA nav
   const btn = document.createElement('button');
   btn.id = BUTTON_ID;
-  btn.textContent = '🐾 Import to Dogear';
   btn.setAttribute('aria-label', 'Import bookmarks to Dogear');
   btn.style.cssText =
-    'position:fixed;bottom:24px;right:20px;z-index:2147483647;background:#d97706;color:#fff;border:none;' +
-    'border-radius:999px;padding:11px 18px;font:600 13px system-ui;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.35)';
+    `position:fixed;bottom:24px;right:20px;z-index:2147483647;background:${DOGEAR_AMBER};color:#fff;border:none;` +
+    'border-radius:999px;padding:11px 18px;font:600 13px system-ui;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.35);' +
+    'display:inline-flex;align-items:center;gap:8px';
+  // Inherits the pill's white text colour.
+  btn.append(dogearPaw({ size: 17 }), document.createTextNode('Import to Dogear'));
   btn.addEventListener('click', () => void runImport());
   document.body.appendChild(btn);
 }
@@ -271,6 +281,72 @@ function toast(text: string, ok: boolean): void {
   setTimeout(() => el.remove(), 3500);
 }
 
+const TRUNCATION_WARNING =
+  'Tweet text was truncated by X ("Show more") — open the tweet detail page and save it there for full text.';
+
+/**
+ * Send one extracted tweet to the background queue. Resolves true when the
+ * server acknowledged or the capture is durably queued; false on failure.
+ * All user feedback happens via the toast.
+ */
+async function saveExtractedTweet(result: Extract<ExtractResult, { ok: true }>): Promise<boolean> {
+  const { tweet, truncated } = result;
+  try {
+    const res = (await chrome.runtime.sendMessage({
+      type: 'dogear-thread-extracted',
+      result: {
+        ok: true,
+        rootTweetId: tweet.tweetId,
+        tweets: [tweet],
+        url: tweet.permalink,
+        captureWarnings: truncated ? [TRUNCATION_WARNING] : [],
+      },
+    })) as { ok?: boolean; saved?: boolean; status?: string; error?: string | null } | undefined;
+    if (res?.saved) {
+      toast(
+        truncated
+          ? `Dogear: saved tweet by @${tweet.authorHandle} ✓ (truncated — open the tweet page for full text)`
+          : `Dogear: saved tweet by @${tweet.authorHandle} ✓`,
+        true
+      );
+      return true;
+    }
+    if (res?.status === 'auth-error') {
+      toast(`Dogear: not saved — ${res.error ?? 'authentication failed'}. Open extension Options.`, false);
+      return false;
+    }
+    if (res?.status === 'permanent-error') {
+      toast(`Dogear: not saved — ${res.error ?? 'rejected by server'}. See Options → queue.`, false);
+      return false;
+    }
+    if (res?.ok) {
+      toast('Dogear: tweet queued — will retry until the server confirms', true);
+      return true;
+    }
+    toast('Dogear: capture failed — check the extension badge/options', false);
+    return false;
+  } catch (err) {
+    toast(`Dogear: capture failed — ${err instanceof Error ? err.message : 'extension background unavailable'}`, false);
+    return false;
+  }
+}
+
+/**
+ * On an X Article read page the "tweet" is only the shell around the long-form
+ * reader — saving it as a tweet loses the body. Hand the page to the scrolling
+ * article capturer instead. Returns true when that hand-off happened.
+ */
+function captureArticleInstead(article: Element): boolean {
+  if (!queryLongformArticle(article)) return false;
+  void chrome.runtime
+    .sendMessage({ type: 'dogear-capture-x-article' })
+    .then((res: { ok?: boolean; error?: string | null } | undefined) => {
+      if (!res?.ok) toast(`Dogear: could not start article capture — ${res?.error ?? 'extension background unavailable'}`, false);
+    })
+    .catch((err) => toast(`Dogear: could not start article capture — ${err instanceof Error ? err.message : 'background unavailable'}`, false));
+  return true;
+}
+
 chrome.runtime.onMessage.addListener((message: { type?: string }, _sender, sendResponse) => {
   if (message.type !== 'dogear-save-tweet-here') return;
   const article = lastContextTarget ? closestTweetArticle(lastContextTarget) : null;
@@ -279,34 +355,107 @@ chrome.runtime.onMessage.addListener((message: { type?: string }, _sender, sendR
     sendResponse({ ok: false });
     return;
   }
+  if (captureArticleInstead(article)) {
+    sendResponse({ ok: true });
+    return;
+  }
   const result = extractTweet(article);
   if (!result.ok) {
     toast(`Dogear: could not read this tweet (${result.error.field}) — X markup may have changed`, false);
     sendResponse({ ok: false });
     return;
   }
-  void chrome.runtime
-    .sendMessage({
-      type: 'dogear-thread-extracted',
-      result: {
-        ok: true,
-        rootTweetId: result.tweet.tweetId,
-        tweets: [result.tweet],
-        url: result.tweet.permalink,
-        captureWarnings: [],
-      },
-    })
-    .then((res: { ok?: boolean; saved?: boolean; status?: string; error?: string | null } | undefined) => {
-      if (res?.saved) toast(`Dogear: saved tweet by @${result.tweet.authorHandle} ✓`, true);
-      else if (res?.status === 'auth-error') toast(`Dogear: not saved — ${res.error ?? 'authentication failed'}. Open extension Options.`, false);
-      else if (res?.status === 'permanent-error') toast(`Dogear: not saved — ${res.error ?? 'rejected by server'}. See Options → queue.`, false);
-      else if (res?.ok) toast('Dogear: tweet queued — will retry until the server confirms', true);
-      else toast('Dogear: capture failed — check the extension badge/options', false);
-    });
+  void saveExtractedTweet(result);
   sendResponse({ ok: true });
 });
 
-// X is a SPA: watch for client-side navigation without duplicating the control.
+// ---------------------------------------------------------------------------
+// Per-tweet save button: the Dogear paw appended to every tweet's action bar
+// (like/repost row). Injected idempotently — X virtualizes the timeline and
+// recreates articles constantly, so a WeakSet tracks handled elements.
+// ---------------------------------------------------------------------------
+
+const TWEET_BTN_CLASS = 'dogear-tweet-save-btn';
+const buttonedArticles = new WeakSet<Element>();
+
+function mountTweetSaveButtons(): void {
+  for (const article of queryTweetArticles(document)) {
+    if (buttonedArticles.has(article)) continue;
+    // The action bar is the [role="group"] row inside the tweet (quoted
+    // tweets never have one, so they are naturally skipped).
+    const actionBar = article.querySelector('[role="group"]');
+    if (!actionBar) continue; // not rendered yet — retry on a later mutation
+    if (actionBar.querySelector(`.${TWEET_BTN_CLASS}`)) {
+      buttonedArticles.add(article);
+      continue;
+    }
+    const btn = document.createElement('button');
+    btn.className = TWEET_BTN_CLASS;
+    btn.type = 'button';
+    btn.title = 'Save to Dogear';
+    btn.setAttribute('aria-label', 'Save tweet to Dogear');
+    // color:inherit is what makes the paw legible on every X theme — it picks
+    // up the same grey the action bar gives its own icons.
+    btn.style.cssText =
+      'background:none;border:none;cursor:pointer;padding:2px 8px;margin-left:4px;' +
+      'display:inline-flex;align-items:center;align-self:center;color:inherit;' +
+      'opacity:.55;transition:opacity .15s,color .15s';
+    btn.replaceChildren(dogearPaw());
+
+    btn.addEventListener('mouseenter', () => {
+      if (btn.dataset['saved'] === '1') return;
+      btn.style.opacity = '1';
+      btn.style.color = DOGEAR_AMBER;
+    });
+    btn.addEventListener('mouseleave', () => {
+      if (btn.dataset['saved'] === '1') return;
+      btn.style.opacity = '.55';
+      btn.style.color = 'inherit';
+    });
+    btn.addEventListener('click', (e) => {
+      // The whole tweet card is a navigation target — keep the click local.
+      e.preventDefault();
+      e.stopPropagation();
+      if (btn.dataset['busy'] === '1') return;
+      if (captureArticleInstead(article)) return;
+      const result = extractTweet(article);
+      if (!result.ok) {
+        toast(`Dogear: could not read this tweet (${result.error.field}) — X markup may have changed`, false);
+        return;
+      }
+      // In flight the paw stays put and dims — swapping in an ellipsis made
+      // the whole action row jump, since the glyph is a different width.
+      btn.dataset['busy'] = '1';
+      btn.style.opacity = '.28';
+      btn.title = 'Saving to Dogear…';
+      void saveExtractedTweet(result).then((saved) => {
+        btn.dataset['busy'] = '0';
+        btn.dataset['saved'] = saved ? '1' : '0';
+        btn.style.opacity = saved ? '1' : '.55';
+        // Saved reads as a filled amber paw, the way X fills a liked heart.
+        btn.style.color = saved ? DOGEAR_AMBER : 'inherit';
+        btn.title = saved ? 'Saved to Dogear' : 'Save to Dogear';
+        btn.setAttribute('aria-label', saved ? 'Saved to Dogear' : 'Save tweet to Dogear');
+      });
+    });
+    actionBar.appendChild(btn);
+    buttonedArticles.add(article);
+  }
+}
+
+// X is a SPA: watch for client-side navigation and timeline virtualization
+// without duplicating controls. Coalesce mutation bursts into one pass per
+// animation frame.
 mountButton();
-const observer = new MutationObserver(() => mountButton());
+mountTweetSaveButtons();
+let mountScheduled = false;
+const observer = new MutationObserver(() => {
+  if (mountScheduled) return;
+  mountScheduled = true;
+  requestAnimationFrame(() => {
+    mountScheduled = false;
+    mountButton();
+    mountTweetSaveButtons();
+  });
+});
 observer.observe(document.documentElement, { childList: true, subtree: true });

@@ -3,9 +3,10 @@
   Sanitized static fixture of an x.com tweet-detail page (markup shape as of
   early 2026). It exercises: root tweet with entities/emoji/media, a quoted
   tweet, a same-author continuation without metrics, a missing-avatar tweet,
-  an unrelated reply, a promoted tweet, a section break, and a malformed
-  article (no permalink/time). This provides a regression net for the
-  extraction logic — it does NOT prove compatibility with live X.
+  an unrelated reply, a promoted tweet, a section break, a malformed
+  article (no permalink/time), and a truncated long post with an inline
+  "Show more" link. This provides a regression net for the extraction
+  logic — it does NOT prove compatibility with live X.
 -->
 <html>
 <body>
@@ -104,6 +105,17 @@
         <a href="/brokenmarkup"><span>@brokenmarkup</span></a>
       </div>
       <div data-testid="tweetText" lang="en"><span>This article has no permalink or time element.</span></div>
+    </article>
+  </div>
+
+  <div data-testid="cellInnerDiv">
+    <article data-testid="tweet">
+      <div data-testid="User-Name">
+        <a href="/longposter"><span>Long Poster</span></a>
+        <a href="/longposter"><span>@longposter</span></a>
+      </div>
+      <div data-testid="tweetText" lang="en"><span>This long post gets cut off by X right about here…</span><a data-testid="tweet-text-show-more-link" href="/longposter/status/1800000000000000099">Show more</a></div>
+      <a href="/longposter/status/1800000000000000099"><time datetime="2026-02-01T10:08:00.000Z">Feb 1</time></a>
     </article>
   </div>
 </main>
