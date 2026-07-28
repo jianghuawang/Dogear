@@ -2,64 +2,456 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Article renderer typography — the isolated sanitized-HTML container. */
-.dogear-article > div { margin-bottom: 1.1em; }
-.dogear-article h1, .dogear-article h2, .dogear-article h3,
-.dogear-article h4, .dogear-article h5, .dogear-article h6 {
-  font-weight: 700; line-height: 1.3; margin-top: 1.4em;
+/* ==========================================================================
+   Tokens
+   Layered backgrounds, four label ranks, four fill ranks, hairline
+   separators. Neutrals are warmed toward paper — Dogear's own identity —
+   while keeping Apple's structure and contrast relationships.
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  --c-bg: 255 255 255;
+  --c-grouped: 244 243 240;
+  --c-surface: 255 255 255;
+  --c-surface-2: 250 249 246;
+
+  --c-tint: 180 83 9; /* amber-700 — 4.9:1 on white, safe for text and fills */
+  --c-tint-fg: 255 255 255;
+  --c-danger: 200 16 26;
+  --c-success: 30 122 60;
+
+  --label-1: rgb(28 26 23);
+  --label-2: rgb(60 57 51 / 0.62);
+  --label-3: rgb(60 57 51 / 0.36);
+  --label-4: rgb(60 57 51 / 0.2);
+
+  --fill-1: rgb(120 116 108 / 0.16);
+  --fill-2: rgb(120 116 108 / 0.11);
+  --fill-3: rgb(120 116 108 / 0.07);
+  --fill-4: rgb(120 116 108 / 0.045);
+
+  --separator: rgb(60 57 51 / 0.14);
+  --separator-opaque: rgb(220 217 211);
+
+  /* Translucent chrome. Weight encodes hierarchy: thicker for structural
+     regions, thinner for floating controls. */
+  --material-thin: rgb(255 255 255 / 0.62);
+  --material-regular: rgb(255 255 255 / 0.74);
+  --material-thick: rgb(248 247 244 / 0.88);
+  --material-blur: 24px;
+  --material-saturate: 180%;
+
+  /* Scrim behind modal surfaces. */
+  --scrim: rgb(28 26 23 / 0.32);
+
+  --highlight-alpha: 0.5;
 }
-.dogear-article h2 { font-size: 1.35em; }
-.dogear-article h3 { font-size: 1.15em; }
+
+.dark {
+  color-scheme: dark;
+
+  --c-bg: 15 14 13;
+  --c-grouped: 8 8 7;
+  --c-surface: 28 26 24;
+  --c-surface-2: 38 35 33;
+
+  --c-tint: 245 158 11; /* amber-500 — reads bright against dark surfaces */
+  --c-tint-fg: 32 22 6;
+  --c-danger: 255 105 97;
+  --c-success: 60 200 105;
+
+  --label-1: rgb(247 245 242);
+  --label-2: rgb(238 234 228 / 0.62);
+  --label-3: rgb(238 234 228 / 0.34);
+  --label-4: rgb(238 234 228 / 0.18);
+
+  --fill-1: rgb(150 145 138 / 0.32);
+  --fill-2: rgb(150 145 138 / 0.24);
+  --fill-3: rgb(150 145 138 / 0.16);
+  --fill-4: rgb(150 145 138 / 0.1);
+
+  --separator: rgb(150 145 138 / 0.22);
+  --separator-opaque: rgb(56 53 50);
+
+  --material-thin: rgb(28 26 24 / 0.6);
+  --material-regular: rgb(24 22 20 / 0.72);
+  --material-thick: rgb(20 19 17 / 0.86);
+
+  --scrim: rgb(0 0 0 / 0.5);
+
+  --highlight-alpha: 0.34;
+}
+
+/* ==========================================================================
+   Base
+   ========================================================================== */
+
+@layer base {
+  html {
+    /* Spacing scales with the user's text size because it is rem-based. */
+    font-size: 100%;
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply bg-bg font-sans text-body text-label antialiased;
+    text-rendering: optimizeLegibility;
+    font-optical-sizing: auto;
+    /* The page itself never scrolls sideways. */
+    overflow-x: hidden;
+  }
+
+  /* One focus treatment everywhere: a tint ring that clears the element. */
+  :focus-visible {
+    outline: 2px solid rgb(var(--c-tint));
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+  :focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  ::selection {
+    background: rgb(var(--c-tint) / 0.24);
+  }
+
+  /* Native controls inherit the tint rather than the browser default. */
+  input,
+  textarea,
+  select,
+  button {
+    font: inherit;
+    accent-color: rgb(var(--c-tint));
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--label-3);
+  }
+
+  /* Momentum scrolling containers keep their own overscroll. */
+  [data-scroll] {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+}
+
+/* ==========================================================================
+   Materials
+   Translucent layers that content scrolls *under*, so chrome floats rather
+   than consuming a fixed strip. Never stack two light materials.
+   ========================================================================== */
+
+@layer components {
+  .material-bar {
+    background: var(--material-regular);
+    backdrop-filter: blur(var(--material-blur)) saturate(var(--material-saturate));
+    -webkit-backdrop-filter: blur(var(--material-blur)) saturate(var(--material-saturate));
+  }
+
+  .material-thin {
+    background: var(--material-thin);
+    backdrop-filter: blur(16px) saturate(var(--material-saturate));
+    -webkit-backdrop-filter: blur(16px) saturate(var(--material-saturate));
+  }
+
+  /* Bigger surfaces read as thicker: stronger blur, deeper shadow. */
+  .material-thick {
+    background: var(--material-thick);
+    backdrop-filter: blur(32px) saturate(var(--material-saturate));
+    -webkit-backdrop-filter: blur(32px) saturate(var(--material-saturate));
+  }
+
+  /* Text over a material needs more contrast and a touch more weight than
+     text on a solid surface, because the backdrop keeps moving. */
+  .vibrant {
+    font-weight: 500;
+    letter-spacing: 0.002em;
+  }
+
+  /* A soft fade where content meets floating chrome — used instead of a hard
+     1px divider, and only where the chrome actually overlaps content. */
+  .scroll-edge-top {
+    position: absolute;
+    inset: 100% 0 auto 0;
+    height: 14px;
+    pointer-events: none;
+    background: linear-gradient(to bottom, rgb(var(--c-bg) / 0.7), transparent);
+  }
+
+  /* Reader chrome derives from the *reading* theme, not the app theme, so
+     the toolbar belongs to the page it floats over. */
+  .reader-bar {
+    background: var(--reader-chrome);
+    backdrop-filter: blur(var(--material-blur)) saturate(var(--material-saturate));
+    -webkit-backdrop-filter: blur(var(--material-blur)) saturate(var(--material-saturate));
+  }
+
+  /**
+   * Reader toolbar controls take their colour from the *reading* theme, not
+   * the app theme. The two are set independently — paper pages with the app
+   * in dark mode, or night pages with the app in light mode — so a control
+   * coloured from app tokens can land unreadable on the page behind it.
+   */
+  .reader-control {
+    color: inherit;
+    opacity: 0.62;
+  }
+  .reader-control:hover {
+    opacity: 1;
+    background: var(--reader-hover);
+  }
+  .reader-control[data-active='true'] {
+    color: var(--reader-accent);
+    opacity: 1;
+  }
+
+  /* Hairline that stays 1 device pixel on retina. */
+  .hairline-b {
+    box-shadow: inset 0 -0.5px 0 var(--separator);
+  }
+  .hairline-t {
+    box-shadow: inset 0 0.5px 0 var(--separator);
+  }
+
+  /* iOS-style grouped list: one inset card, hairlines between rows only. */
+  .inset-group {
+    @apply overflow-hidden rounded-lg bg-surface;
+    box-shadow: 0 0 0 0.5px var(--separator);
+  }
+  .inset-group > * + * {
+    box-shadow: inset 0 0.5px 0 var(--separator);
+  }
+}
+
+/* ==========================================================================
+   Article renderer — the isolated sanitized-HTML container.
+   Typography here is set by reader preferences; these rules only handle
+   structure, rhythm and the elements the sanitizer allows.
+   ========================================================================== */
+
+.dogear-article > div {
+  margin-bottom: 1.15em;
+}
+.dogear-article h1,
+.dogear-article h2,
+.dogear-article h3,
+.dogear-article h4,
+.dogear-article h5,
+.dogear-article h6 {
+  font-weight: 650;
+  line-height: 1.22;
+  letter-spacing: -0.015em;
+  margin-top: 1.6em;
+  margin-bottom: 0.4em;
+}
+.dogear-article h2 {
+  font-size: 1.4em;
+}
+.dogear-article h3 {
+  font-size: 1.18em;
+  letter-spacing: -0.011em;
+}
+.dogear-article h4 {
+  font-size: 1.05em;
+  letter-spacing: -0.008em;
+}
 .dogear-article blockquote {
-  border-left: 3px solid rgba(180, 83, 9, 0.5);
-  padding-left: 1em; opacity: 0.85; font-style: italic;
+  border-left: 2px solid var(--reader-accent, rgb(var(--c-tint) / 0.45));
+  padding-left: 1.1em;
+  margin: 1.4em 0;
+  color: var(--reader-muted, var(--label-2));
+  font-style: italic;
 }
 .dogear-article pre {
-  background: rgba(0,0,0,0.06); border-radius: 8px; padding: 0.9em 1em;
-  overflow-x: auto; font-size: 0.85em; font-family: ui-monospace, monospace;
+  background: var(--reader-fill, var(--fill-3));
+  border-radius: 10px;
+  padding: 1em 1.15em;
+  overflow-x: auto;
+  font-size: 0.85em;
+  line-height: 1.55;
+  font-family: theme('fontFamily.mono');
 }
-.dogear-article code { font-family: ui-monospace, monospace; font-size: 0.9em; }
-.dogear-article ul { list-style: disc; padding-left: 1.4em; }
-.dogear-article ol { list-style: decimal; padding-left: 1.4em; }
-.dogear-article li { margin-bottom: 0.35em; }
-.dogear-article img { max-width: 100%; height: auto; border-radius: 8px; }
-.dogear-article figure { margin: 1.2em 0; }
-.dogear-article figcaption { font-size: 0.8em; opacity: 0.65; margin-top: 0.4em; }
-.dogear-article a { color: rgb(180, 83, 9); text-decoration: underline; text-underline-offset: 2px; }
-.dogear-article table { border-collapse: collapse; width: 100%; font-size: 0.9em; }
-.dogear-article td, .dogear-article th { border: 1px solid rgba(0,0,0,0.15); padding: 0.4em 0.6em; }
-.dogear-article hr { border: none; border-top: 1px solid rgba(0,0,0,0.15); margin: 2em 0; }
-
-/* Highlight colors via CSS Custom Highlight API */
-::highlight(dogear-yellow) { background-color: rgba(253, 224, 71, 0.55); }
-::highlight(dogear-green)  { background-color: rgba(134, 239, 172, 0.55); }
-::highlight(dogear-blue)   { background-color: rgba(147, 197, 253, 0.55); }
-::highlight(dogear-pink)   { background-color: rgba(249, 168, 212, 0.55); }
-::highlight(dogear-purple) { background-color: rgba(216, 180, 254, 0.55); }
-
-/* Translations under source blocks: muted style with 3px accent border */
-.dogear-translation {
+.dogear-article code {
+  font-family: theme('fontFamily.mono');
+  font-size: 0.88em;
+}
+.dogear-article :not(pre) > code {
+  background: var(--reader-fill, var(--fill-3));
+  border-radius: 5px;
+  padding: 0.12em 0.34em;
+}
+.dogear-article ul {
+  list-style: disc;
+  padding-left: 1.35em;
+}
+.dogear-article ol {
+  list-style: decimal;
+  padding-left: 1.35em;
+}
+.dogear-article li {
+  margin-bottom: 0.4em;
+}
+.dogear-article img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 10px;
+}
+.dogear-article figure {
+  margin: 1.6em 0;
+}
+.dogear-article figcaption {
+  font-size: 0.8em;
+  color: var(--reader-faint, var(--label-3));
   margin-top: 0.5em;
-  padding: 0.4em 0 0.4em 0.9em;
-  border-left: 3px solid rgb(217, 119, 6);
-  opacity: 0.78;
+  text-align: center;
+}
+.dogear-article a {
+  color: var(--reader-accent, rgb(var(--c-tint)));
+  text-decoration: underline;
+  text-decoration-thickness: 0.06em;
+  text-underline-offset: 0.16em;
+}
+/* Wide content scrolls inside its own box; the page never does. */
+.dogear-article table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.9em;
+  display: block;
+  overflow-x: auto;
+}
+.dogear-article td,
+.dogear-article th {
+  border: 1px solid var(--reader-hairline, var(--separator));
+  padding: 0.45em 0.7em;
+}
+.dogear-article hr {
+  border: none;
+  border-top: 1px solid var(--reader-hairline, var(--separator));
+  margin: 2.4em 0;
+}
+
+/* Highlights, painted via the CSS Custom Highlight API (no DOM mutation). */
+::highlight(dogear-yellow) {
+  background-color: rgb(253 224 71 / var(--highlight-alpha));
+}
+::highlight(dogear-green) {
+  background-color: rgb(134 239 172 / var(--highlight-alpha));
+}
+::highlight(dogear-blue) {
+  background-color: rgb(147 197 253 / var(--highlight-alpha));
+}
+::highlight(dogear-pink) {
+  background-color: rgb(249 168 212 / var(--highlight-alpha));
+}
+::highlight(dogear-purple) {
+  background-color: rgb(216 180 254 / var(--highlight-alpha));
+}
+
+/* Translations, set under their source block. */
+.dogear-translation {
+  margin-top: 0.6em;
+  padding: 0.1em 0 0.1em 0.9em;
+  border-left: 2px solid var(--reader-accent, rgb(var(--c-tint) / 0.55));
+  color: var(--reader-muted, var(--label-2));
   font-size: 0.95em;
   white-space: pre-wrap;
 }
 .dogear-shimmer {
   min-height: 1.1em;
-  background: linear-gradient(90deg, rgba(120,113,108,0.15) 25%, rgba(120,113,108,0.35) 50%, rgba(120,113,108,0.15) 75%);
+  background: linear-gradient(
+    90deg,
+    var(--reader-fill, var(--fill-3)) 25%,
+    var(--reader-hover, var(--fill-1)) 50%,
+    var(--reader-fill, var(--fill-3)) 75%
+  );
   background-size: 200% 100%;
   animation: dogear-shimmer 1.4s ease-in-out infinite;
-  border-radius: 4px;
+  border-radius: 5px;
   color: transparent;
 }
 @keyframes dogear-shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
 }
 .dogear-retry {
   text-decoration: underline;
+  text-underline-offset: 0.16em;
   font-size: 0.85em;
-  color: rgb(180, 83, 9);
+  color: var(--reader-accent, rgb(var(--c-tint)));
+}
+
+/* ==========================================================================
+   Accessibility preferences
+   Reduced motion is not "no feedback" — it is a gentler, non-vestibular
+   equivalent. Springs snap (handled in motion.ts); CSS motion cross-fades.
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 120ms !important;
+    scroll-behavior: auto !important;
+  }
+  .dogear-shimmer {
+    animation: none;
+    background: var(--reader-fill, var(--fill-3));
+  }
+  /* Presses stop scaling; the fill change still confirms the touch. */
+  [data-pressable] {
+    transform: none !important;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .material-bar,
+  .material-thin,
+  .material-thick {
+    background: rgb(var(--c-bg));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .reader-bar {
+    background: var(--reader-bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  :root {
+    --scrim: rgb(28 26 23 / 0.55);
+  }
+  .dark {
+    --scrim: rgb(0 0 0 / 0.7);
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --label-2: rgb(48 45 40 / 0.92);
+    --label-3: rgb(48 45 40 / 0.72);
+    --separator: rgb(60 57 51 / 0.42);
+    --fill-1: rgb(120 116 108 / 0.28);
+  }
+  .dark {
+    --label-2: rgb(245 242 236 / 0.92);
+    --label-3: rgb(245 242 236 / 0.75);
+    --separator: rgb(170 165 158 / 0.5);
+    --fill-1: rgb(160 155 148 / 0.44);
+  }
+  .material-bar,
+  .material-thin,
+  .material-thick {
+    background: rgb(var(--c-bg));
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
 }

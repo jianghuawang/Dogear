@@ -187,11 +187,30 @@ async function syncOfflineItems(ids: number[]): Promise<void> {
   }
 }
 
+async function removeOfflineItem(id: number): Promise<void> {
+  const itemCache = await caches.open(ITEM_CACHE);
+  const assetCache = await caches.open(ASSET_CACHE);
+  const detailPath = `/api/items/${id}`;
+  const assetPrefix = `/api/assets/${id}/`;
+
+  await itemCache.delete(detailPath);
+  for (const request of await itemCache.keys()) {
+    const url = new URL(request.url);
+    if (url.pathname === '/api/items') await itemCache.delete(request);
+  }
+  for (const request of await assetCache.keys()) {
+    if (new URL(request.url).pathname.startsWith(assetPrefix)) await assetCache.delete(request);
+  }
+}
+
 self.addEventListener('message', (event) => {
-  const data = event.data as { type?: string; ids?: number[] } | undefined;
+  const data = event.data as { type?: string; ids?: number[]; id?: number } | undefined;
   if (!data?.type) return;
   if (data.type === 'sync-offline' && Array.isArray(data.ids)) {
     event.waitUntil(syncOfflineItems(data.ids));
+  }
+  if (data.type === 'remove-offline-item' && typeof data.id === 'number') {
+    event.waitUntil(removeOfflineItem(data.id));
   }
   if (data.type === 'enqueue-share' && typeof (data as { url?: string }).url === 'string') {
     event.waitUntil(

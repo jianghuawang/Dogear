@@ -12,6 +12,11 @@ export function syncOfflineCache(ids: number[]): void {
   swMessage({ type: 'sync-offline', ids: ids.slice(0, 50) });
 }
 
+/** Remove a deleted item from the targeted offline caches. */
+export function removeOfflineItem(id: number): void {
+  swMessage({ type: 'remove-offline-item', id });
+}
+
 /** Retry queued offline saves on launch and reconnect (Background Sync is not universal). */
 export function installShareFlush(): void {
   if (!('serviceWorker' in navigator)) return;

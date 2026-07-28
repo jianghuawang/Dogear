@@ -20,7 +20,7 @@ import {
   type UpdateItemRequest,
 } from '@dogear/shared';
 import { api, patch, post, put, ApiClientError } from './api';
-import { clearUserCaches, enqueueOfflineSave } from './lib/pwa';
+import { clearUserCaches, enqueueOfflineSave, removeOfflineItem } from './lib/pwa';
 
 const Me = z.object({ id: z.number(), email: z.string() });
 const Ok = z.object({ ok: z.boolean() }).passthrough();
@@ -116,9 +116,21 @@ export function useDeleteItem() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: number) => api(`/api/items/${id}`, Ok, { method: 'DELETE' }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['items'] });
-      qc.invalidateQueries({ queryKey: keys.counts });
+    onSuccess: async (_data, id) => {
+      qc.removeQueries({ queryKey: keys.item(id) });
+      qc.removeQueries({ queryKey: ['annotations', id] });
+      qc.setQueriesData<{ pages?: Array<{ items: Array<{ id: number }> }> }>({ queryKey: ['items'] }, (old) =>
+        old?.pages ? { ...old, pages: old.pages.map((page) => ({ ...page, items: page.items.filter((item) => item.id !== id) })) } : old
+      );
+      qc.setQueriesData<{ results: Array<{ item: { id: number } }> }>({ queryKey: ['search'] }, (old) =>
+        old ? { ...old, results: old.results.filter((result) => result.item.id !== id) } : old
+      );
+      removeOfflineItem(id);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['items'] }),
+        qc.invalidateQueries({ queryKey: keys.counts }),
+        qc.invalidateQueries({ queryKey: ['search'] }),
+      ]);
     },
   });
 }

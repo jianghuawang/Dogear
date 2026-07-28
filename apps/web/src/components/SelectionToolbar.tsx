@@ -2,11 +2,18 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { AnnotationAnchor, HighlightColor } from '@dogear/shared';
 import { buildTextQuote } from '@dogear/shared';
 import { rangeToCpOffsets } from '../lib/dom-anchors';
+import { SPRING, usePresence } from '../lib/motion';
+import { haptic } from '../lib/haptics';
+import { Icon } from './ui/Icon';
 
 /**
- * Floating selection toolbar (requirement 10): five highlight colors, Note,
- * Quote Card, Translate, Copy. Stays inside the viewport, follows the
- * selection on scroll/resize, dismisses on Escape/click-away/collapse.
+ * The floating toolbar over a text selection.
+ *
+ * It grows out of the selection rather than fading in on top of it, so the
+ * connection between what you highlighted and what you can do to it is
+ * spatial rather than something you have to work out. It follows the
+ * selection on scroll, stays inside the viewport, and leaves the same way it
+ * arrived.
  */
 
 export const HIGHLIGHT_COLORS: Record<HighlightColor, string> = {
@@ -62,9 +69,26 @@ function anchorFromSelection(props: Props, range: Range): SelectionInfo | null {
   return null;
 }
 
+const TOOLBAR_W = 322;
+const TOOLBAR_H = 46;
+const MARGIN = 8;
+
 export function SelectionToolbar(props: Props): React.ReactElement | null {
   const [state, setState] = useState<ToolbarState | null>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
+
+  const { rendered } = usePresence(
+    state !== null,
+    (p) => {
+      const node = toolbarRef.current;
+      if (!node) return;
+      const clamped = Math.max(0, Math.min(1, p));
+      node.style.opacity = String(clamped);
+      // Rises slightly as it grows, hinting toward the selection it serves.
+      node.style.transform = `translateY(${(1 - clamped) * 6}px) scale(${0.9 + 0.1 * clamped})`;
+    },
+    { enter: SPRING.snappy }
+  );
 
   const refresh = useCallback(() => {
     const selection = window.getSelection();
@@ -82,87 +106,124 @@ export function SelectionToolbar(props: Props): React.ReactElement | null {
   }, [props.articleContainer, props.resolveTweetSelection]);
 
   useEffect(() => {
-    const onSelChange = () => {
+    const onSelChange = (): void => {
       // Defer so the selection has settled (touch selection included).
       setTimeout(refresh, 120);
     };
-    const onScrollOrResize = () => refresh();
-    const onKey = (e: KeyboardEvent) => {
+    const onScrollOrResize = (): void => refresh();
+    const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') setState(null);
     };
-    const onPointerDown = (e: PointerEvent) => {
-      if (toolbarRef.current?.contains(e.target as Node)) return;
-      // click-away with no new selection dismisses (selectionchange follows)
-    };
     document.addEventListener('selectionchange', onSelChange);
-    window.addEventListener('scroll', onScrollOrResize, { passive: true });
+    // Capture phase so the reader's own scroll container is heard too.
+    window.addEventListener('scroll', onScrollOrResize, { passive: true, capture: true });
     window.addEventListener('resize', onScrollOrResize);
     document.addEventListener('keydown', onKey);
-    document.addEventListener('pointerdown', onPointerDown);
     return () => {
       document.removeEventListener('selectionchange', onSelChange);
-      window.removeEventListener('scroll', onScrollOrResize);
+      window.removeEventListener('scroll', onScrollOrResize, { capture: true });
       window.removeEventListener('resize', onScrollOrResize);
       document.removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerdown', onPointerDown);
     };
   }, [refresh]);
 
-  if (!state) return null;
+  if (!rendered) return null;
 
-  const TOOLBAR_W = 300;
-  const TOOLBAR_H = 44;
-  const margin = 8;
-  let left = state.rect.left + state.rect.width / 2 - TOOLBAR_W / 2;
-  left = Math.max(margin, Math.min(left, window.innerWidth - TOOLBAR_W - margin));
-  let top = state.rect.top - TOOLBAR_H - margin;
-  if (top < margin) top = state.rect.bottom + margin; // keep inside viewport
+  const rect = state?.rect;
+  let left = (rect?.left ?? 0) + (rect?.width ?? 0) / 2 - TOOLBAR_W / 2;
+  left = Math.max(MARGIN, Math.min(left, window.innerWidth - TOOLBAR_W - MARGIN));
+  let top = (rect?.top ?? 0) - TOOLBAR_H - MARGIN;
+  let originY = 'bottom';
+  if (top < MARGIN) {
+    top = (rect?.bottom ?? 0) + MARGIN; // flip below rather than clip
+    originY = 'top';
+  }
 
-  const act = (fn: () => void) => {
+  const act = (fn: () => void) => (): void => {
+    haptic('select');
     fn();
     window.getSelection()?.removeAllRanges();
     setState(null);
   };
+
+  const current = state?.sel;
 
   return (
     <div
       ref={toolbarRef}
       role="toolbar"
       aria-label="Selection actions"
-      style={{ position: 'fixed', left, top, width: TOOLBAR_W, zIndex: 40 }}
-      className="flex items-center gap-1 rounded-xl border border-stone-300 bg-white px-2 py-1.5 shadow-xl dark:border-stone-600 dark:bg-stone-900"
+      style={{
+        position: 'fixed',
+        left,
+        top,
+        width: TOOLBAR_W,
+        zIndex: 40,
+        opacity: 0,
+        transformOrigin: `center ${originY}`,
+      }}
+      className="flex items-center gap-1 rounded-xl px-2 py-1.5 shadow-popover material-thick"
     >
       {(Object.keys(HIGHLIGHT_COLORS) as HighlightColor[]).map((color) => (
         <button
           key={color}
           type="button"
           aria-label={`Highlight ${color}`}
-          onClick={() => act(() => props.onHighlight(state.sel, color))}
-          className="h-6 w-6 rounded-full border border-black/10 transition-transform hover:scale-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-          style={{ background: HIGHLIGHT_COLORS[color] }}
-        />
-      ))}
-      <span className="mx-1 h-5 w-px bg-stone-200 dark:bg-stone-700" aria-hidden />
-      <button type="button" onClick={() => act(() => props.onNote(state.sel))} className="rounded px-1.5 py-0.5 text-xs font-medium text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800">
-        Note
-      </button>
-      {props.onQuoteCard ? (
-        <button type="button" onClick={() => act(() => props.onQuoteCard!(state.sel))} className="rounded px-1.5 py-0.5 text-xs font-medium text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800">
-          Quote
+          title={`Highlight ${color}`}
+          onClick={current ? act(() => props.onHighlight(current, color)) : undefined}
+          className="flex h-8 w-8 items-center justify-center rounded-full transition-transform hover:scale-110 active:scale-95"
+        >
+          <span
+            className="h-5 w-5 rounded-full shadow-[inset_0_0_0_1px_rgb(0_0_0/0.12)]"
+            style={{ background: HIGHLIGHT_COLORS[color] }}
+          />
         </button>
+      ))}
+
+      <span className="mx-0.5 h-5 w-px bg-separator" aria-hidden />
+
+      <ToolbarAction icon="pencil" label="Add note" onClick={current ? act(() => props.onNote(current)) : undefined} />
+      {props.onQuoteCard ? (
+        <ToolbarAction
+          icon="quote.fill"
+          label="Create quote card"
+          onClick={current ? act(() => props.onQuoteCard?.(current)) : undefined}
+        />
       ) : null}
       {props.onTranslate ? (
-        <button type="button" onClick={() => act(() => props.onTranslate!(state.sel))} className="rounded px-1.5 py-0.5 text-xs font-medium text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800">
-          Translate
-        </button>
+        <ToolbarAction
+          icon="globe"
+          label="Translate selection"
+          onClick={current ? act(() => props.onTranslate?.(current)) : undefined}
+        />
       ) : null}
-      <button
-        type="button"
-        onClick={() => act(() => void navigator.clipboard.writeText(state.sel.text))}
-        className="rounded px-1.5 py-0.5 text-xs font-medium text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800"
-      >
-        Copy
-      </button>
+      <ToolbarAction
+        icon="copy"
+        label="Copy selection"
+        onClick={current ? act(() => void navigator.clipboard.writeText(current.text)) : undefined}
+      />
     </div>
+  );
+}
+
+function ToolbarAction({
+  icon,
+  label,
+  onClick,
+}: {
+  icon: Parameters<typeof Icon>[0]['name'];
+  label: string;
+  onClick: (() => void) | undefined;
+}): React.ReactElement {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className="flex h-8 w-8 items-center justify-center rounded-md text-label-2 transition-colors hover:bg-fill-2 hover:text-label"
+    >
+      <Icon name={icon} size={17} />
+    </button>
   );
 }

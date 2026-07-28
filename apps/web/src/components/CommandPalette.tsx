@@ -1,38 +1,54 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useSearch } from '../queries';
+import { Layer } from './ui/Layer';
+import { Icon, type IconName } from './ui/Icon';
+import { Spinner } from './States';
 import { cn } from '../util';
 
+/**
+ * Search and commands.
+ *
+ * Presented as a glass surface that materialises — blur and scale arriving
+ * together — rather than a plain opacity fade, so it reads as a real panel
+ * settling above the page instead of a rectangle switching on.
+ */
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }): React.ReactElement | null {
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
   const navigate = useNavigate();
   const search = useSearch(q);
 
-  const commands = [
-    { id: 'inbox', label: 'Go to Inbox', run: () => navigate({ to: '/' }) },
-    { id: 'archive', label: 'Go to Archive', run: () => navigate({ to: '/archive' }) },
-    { id: 'favorites', label: 'Go to Favorites', run: () => navigate({ to: '/favorites' }) },
-    { id: 'settings', label: 'Go to Settings', run: () => navigate({ to: '/settings' }) },
+  const commands: Array<{ id: string; label: string; icon: IconName; run: () => void }> = [
+    { id: 'inbox', label: 'Go to Inbox', icon: 'inbox', run: () => navigate({ to: '/' }) },
+    { id: 'archive', label: 'Go to Archive', icon: 'archive', run: () => navigate({ to: '/archive' }) },
+    { id: 'favorites', label: 'Go to Favorites', icon: 'star', run: () => navigate({ to: '/favorites' }) },
+    { id: 'settings', label: 'Go to Settings', icon: 'gear', run: () => navigate({ to: '/settings' }) },
   ].filter((cmd) => cmd.label.toLowerCase().includes(q.toLowerCase()));
 
   const results = search.data?.results ?? [];
-  const total = results.length + (q ? commands.length : commands.length);
+  const total = results.length + commands.length;
 
   useEffect(() => {
     if (open) {
       setQ('');
       setSel(0);
-      setTimeout(() => inputRef.current?.focus(), 0);
+      // Focus after the surface has been placed, so the caret doesn't drag
+      // the layout around during the entrance.
+      requestAnimationFrame(() => inputRef.current?.focus());
     }
   }, [open]);
 
   useEffect(() => setSel(0), [q]);
 
-  if (!open) return null;
+  // Keep the active option in view while arrowing through a long list.
+  useEffect(() => {
+    listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [sel]);
 
-  const activate = (index: number) => {
+  const activate = (index: number): void => {
     if (index < results.length) {
       const r = results[index];
       if (r) {
@@ -49,60 +65,74 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[12vh]"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Command palette"
-      onClick={onClose}
+    <Layer
+      open={open}
+      onClose={onClose}
+      kind="modal"
+      label="Search and commands"
+      autoFocus={false}
+      unstyled
+      containerClassName="items-start justify-center p-4 pt-[10vh]"
+      className="w-full max-w-xl overflow-hidden rounded-xl shadow-modal material-thick"
     >
-      <div
-        className="w-full max-w-xl overflow-hidden rounded-xl border border-stone-200 bg-white shadow-2xl dark:border-stone-700 dark:bg-stone-900"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="flex items-center gap-2.5 px-4 hairline-b">
+        <span className="text-label-3">
+          <Icon name="search" size={18} />
+        </span>
         <input
           ref={inputRef}
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') onClose();
             if (e.key === 'ArrowDown') {
               e.preventDefault();
-              setSel((s) => Math.min(s + 1, total - 1));
+              setSel((s) => (total === 0 ? 0 : (s + 1) % total));
             }
             if (e.key === 'ArrowUp') {
               e.preventDefault();
-              setSel((s) => Math.max(s - 1, 0));
+              setSel((s) => (total === 0 ? 0 : (s - 1 + total) % total));
             }
             if (e.key === 'Enter') {
               e.preventDefault();
               activate(sel);
             }
           }}
-          placeholder="Search your library or type a command…"
+          placeholder="Search your library or jump to a page…"
           aria-label="Search"
-          className="w-full border-b border-stone-200 bg-transparent px-4 py-3 text-sm text-stone-900 outline-none placeholder:text-stone-400 dark:border-stone-700 dark:text-stone-100"
+          role="combobox"
+          aria-expanded
+          aria-controls="palette-results"
+          className="w-full bg-transparent py-3.5 text-body text-label outline-none placeholder:text-label-3"
         />
-        <ul className="max-h-[50vh] overflow-y-auto py-1" role="listbox">
-          {results.map((r, i) => (
-            <li key={`r-${r.item.id}`} role="option" aria-selected={sel === i}>
-              <button
-                type="button"
-                onClick={() => activate(i)}
-                onMouseEnter={() => setSel(i)}
-                className={cn(
-                  'block w-full px-4 py-2 text-left',
-                  sel === i ? 'bg-amber-50 dark:bg-stone-800' : ''
-                )}
-              >
-                <span className="block truncate text-sm font-medium text-stone-900 dark:text-stone-100">
-                  {r.item.type === 'thread' ? '🧵 ' : '📄 '}
-                  {r.item.title}
-                </span>
-                <span className="block truncate text-xs text-stone-500 dark:text-stone-400">
+        {search.isFetching ? (
+          <span className="text-label-3">
+            <Spinner size={15} />
+          </span>
+        ) : null}
+      </div>
+
+      <ul ref={listRef} id="palette-results" className="max-h-[52vh] overflow-y-auto p-1.5" role="listbox">
+        {results.length > 0 ? <GroupLabel>Library</GroupLabel> : null}
+        {results.map((r, i) => (
+          <li key={`r-${r.item.id}`} role="option" aria-selected={sel === i} data-active={sel === i}>
+            <button
+              type="button"
+              onClick={() => activate(i)}
+              onMouseMove={() => setSel(i)}
+              className={cn(
+                'flex w-full items-start gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors',
+                sel === i ? 'bg-tint/12' : 'hover:bg-fill-3'
+              )}
+            >
+              <span className={cn('mt-0.5 shrink-0', sel === i ? 'text-tint' : 'text-label-3')}>
+                <Icon name={r.item.type === 'thread' ? 'thread' : 'document'} size={17} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-subhead font-550 text-label">{r.item.title}</span>
+                <span className="block truncate text-caption text-label-2">
                   {r.snippet.map((p, j) =>
                     p.highlighted ? (
-                      <mark key={j} className="rounded bg-amber-200 px-0.5 dark:bg-amber-700/60 dark:text-stone-100">
+                      <mark key={j} className="rounded-[3px] bg-tint/25 px-0.5 text-label">
                         {p.text}
                       </mark>
                     ) : (
@@ -110,30 +140,46 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                     )
                   )}
                 </span>
+              </span>
+            </button>
+          </li>
+        ))}
+
+        {commands.length > 0 ? <GroupLabel>Go to</GroupLabel> : null}
+        {commands.map((cmd, ci) => {
+          const i = results.length + ci;
+          return (
+            <li key={cmd.id} role="option" aria-selected={sel === i} data-active={sel === i}>
+              <button
+                type="button"
+                onClick={() => activate(i)}
+                onMouseMove={() => setSel(i)}
+                className={cn(
+                  'flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-subhead transition-colors',
+                  sel === i ? 'bg-tint/12 text-label' : 'text-label-2 hover:bg-fill-3'
+                )}
+              >
+                <span className={cn('shrink-0', sel === i ? 'text-tint' : 'text-label-3')}>
+                  <Icon name={cmd.icon} size={17} />
+                </span>
+                {cmd.label}
               </button>
             </li>
-          ))}
-          {commands.map((cmd, ci) => {
-            const i = results.length + ci;
-            return (
-              <li key={cmd.id} role="option" aria-selected={sel === i}>
-                <button
-                  type="button"
-                  onClick={() => activate(i)}
-                  onMouseEnter={() => setSel(i)}
-                  className={cn('block w-full px-4 py-2 text-left text-sm text-stone-700 dark:text-stone-300', sel === i ? 'bg-amber-50 dark:bg-stone-800' : '')}
-                >
-                  <span aria-hidden>⌘ </span>
-                  {cmd.label}
-                </button>
-              </li>
-            );
-          })}
-          {q && !search.isLoading && results.length === 0 && commands.length === 0 ? (
-            <li className="px-4 py-6 text-center text-sm text-stone-400">No results for “{q}”</li>
-          ) : null}
-        </ul>
-      </div>
-    </div>
+          );
+        })}
+
+        {q && !search.isFetching && total === 0 ? (
+          <li className="px-3 py-8 text-center text-subhead text-label-3">No results for “{q}”</li>
+        ) : null}
+      </ul>
+    </Layer>
+  );
+}
+
+function GroupLabel({ children }: { children: React.ReactNode }): React.ReactElement {
+  return (
+    <li className="px-2.5 pb-1 pt-2 text-caption-2 font-650 uppercase tracking-[0.06em] text-label-3" aria-hidden>
+      {children}
+    </li>
   );
 }

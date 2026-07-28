@@ -2,18 +2,28 @@ import React, { useState } from 'react';
 import type { AnnotationResponse } from '@dogear/shared';
 import { useDeleteAnnotation, useUpdateAnnotation } from '../lib/annotation-queries';
 import { HIGHLIGHT_COLORS } from './SelectionToolbar';
+import { Layer, LayerHeader, useDialogIds } from './ui/Layer';
+import { Button } from './ui/Controls';
+import { Icon } from './ui/Icon';
+import { useIsCompact } from '../lib/use-media';
 import { cn } from '../util';
 
 /**
- * Annotations sidebar (requirement 10): every highlight and note with
- * jump-to and orphan state.
+ * Every highlight and note for an item.
+ *
+ * This is a *parallel* task, not a modal one: on a wide screen it sits beside
+ * the article with no dimming scrim, so reading and reviewing stay in the
+ * same flow. On a compact screen there is no room to sit beside anything, so
+ * it becomes a sheet you can throw away with a flick.
  */
 export function AnnotationsPanel({
+  open,
   itemId,
   annotations,
   onJump,
   onClose,
 }: {
+  open: boolean;
   itemId: number;
   annotations: AnnotationResponse[];
   onJump: (a: AnnotationResponse) => void;
@@ -23,83 +33,128 @@ export function AnnotationsPanel({
   const update = useUpdateAnnotation(itemId);
   const [editing, setEditing] = useState<number | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
+  const compact = useIsCompact();
+  const { titleId } = useDialogIds();
 
-  return (
-    <aside
-      aria-label="Annotations"
-      className="fixed inset-y-0 right-0 z-30 w-80 max-w-full overflow-y-auto border-l border-stone-200 bg-white p-4 shadow-2xl dark:border-stone-700 dark:bg-stone-900"
-    >
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-stone-900 dark:text-stone-100">Annotations ({annotations.length})</h2>
-        <button type="button" onClick={onClose} aria-label="Close annotations" className="rounded px-2 text-stone-400 hover:text-stone-600">
-          ✕
-        </button>
-      </div>
-      {annotations.length === 0 ? (
-        <p className="text-xs text-stone-400">Select text in the reader to highlight or add a note.</p>
-      ) : null}
-      <ul className="space-y-3">
-        {annotations.map((a) => (
-          <li key={a.id} className={cn('rounded-lg border p-3', a.orphaned ? 'border-red-300 bg-red-50/50 dark:border-red-800 dark:bg-red-900/10' : 'border-stone-200 dark:border-stone-700')}>
-            <button type="button" onClick={() => onJump(a)} disabled={a.orphaned} className="block w-full text-left">
-              <span
-                className="block border-l-4 pl-2 text-xs text-stone-700 dark:text-stone-300"
-                style={{ borderColor: HIGHLIGHT_COLORS[a.color] }}
-              >
-                {a.anchor.kind === 'textQuote' ? a.anchor.exact.slice(0, 200) : a.anchor.exact.slice(0, 200)}
-              </span>
-            </button>
-            {a.orphaned ? (
-              <p className="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400" role="note">
-                Orphaned — the source text changed and this annotation no longer anchors.
-              </p>
-            ) : null}
-            {editing === a.id ? (
-              <form
-                className="mt-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  update.mutate({ id: a.id, body: { note: noteDraft || null } });
-                  setEditing(null);
-                }}
-              >
-                <textarea
-                  autoFocus
-                  value={noteDraft}
-                  onChange={(e) => setNoteDraft(e.target.value)}
-                  rows={3}
-                  className="w-full rounded border border-stone-300 bg-transparent p-1.5 text-xs dark:border-stone-600"
-                />
-                <div className="mt-1 flex justify-end gap-2">
-                  <button type="button" onClick={() => setEditing(null)} className="text-[11px] text-stone-400">
-                    Cancel
-                  </button>
-                  <button type="submit" className="rounded bg-amber-600 px-2 py-0.5 text-[11px] font-medium text-white">
-                    Save
-                  </button>
-                </div>
-              </form>
-            ) : a.note ? (
-              <p className="mt-1.5 whitespace-pre-wrap text-xs text-stone-500 dark:text-stone-400">{a.note}</p>
-            ) : null}
-            <div className="mt-2 flex gap-3 text-[11px] text-stone-400">
+  const body = (
+    <>
+      <LayerHeader title={`Annotations (${annotations.length})`} titleId={titleId} onClose={onClose} />
+      <div data-scroll className={cn('overflow-y-auto px-3 pb-4', compact ? 'max-h-[70vh]' : 'h-[calc(100%-3.25rem)]')}>
+        {annotations.length === 0 ? (
+          <div className="px-2 py-10 text-center">
+            <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-fill-3 text-label-3">
+              <Icon name="pencil" size={20} />
+            </div>
+            <p className="text-subhead text-label-2">Select any text to highlight it or attach a note.</p>
+          </div>
+        ) : null}
+
+        <ul className="space-y-2">
+          {annotations.map((a) => (
+            <li
+              key={a.id}
+              className={cn(
+                'rounded-lg p-3',
+                a.orphaned ? 'bg-danger/8 shadow-[inset_0_0_0_1px_rgb(var(--c-danger)/0.3)]' : 'bg-fill-4'
+              )}
+            >
               <button
                 type="button"
-                onClick={() => {
-                  setEditing(a.id);
-                  setNoteDraft(a.note ?? '');
-                }}
-                className="hover:text-stone-600"
+                onClick={() => onJump(a)}
+                disabled={a.orphaned}
+                className="block w-full text-left disabled:cursor-default"
               >
-                {a.note ? 'Edit note' : 'Add note'}
+                <span
+                  className="block border-l-[3px] pl-2.5 text-footnote text-label"
+                  style={{ borderColor: HIGHLIGHT_COLORS[a.color] }}
+                >
+                  {a.anchor.exact.slice(0, 200)}
+                </span>
               </button>
-              <button type="button" onClick={() => del.mutate(a.id)} className="hover:text-red-500">
-                Delete
-              </button>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </aside>
+
+              {a.orphaned ? (
+                <p className="mt-2 flex items-start gap-1.5 text-caption text-danger" role="note">
+                  <span className="mt-px shrink-0">
+                    <Icon name="warning" size={13} />
+                  </span>
+                  The source text changed, so this no longer anchors anywhere.
+                </p>
+              ) : null}
+
+              {editing === a.id ? (
+                <form
+                  className="mt-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    update.mutate({ id: a.id, body: { note: noteDraft || null } });
+                    setEditing(null);
+                  }}
+                >
+                  <textarea
+                    autoFocus
+                    value={noteDraft}
+                    onChange={(e) => setNoteDraft(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Escape' && setEditing(null)}
+                    rows={3}
+                    aria-label="Note"
+                    className="w-full resize-none rounded-md bg-fill-3 p-2 text-footnote text-label outline-none"
+                  />
+                  <div className="mt-1.5 flex justify-end gap-1">
+                    <Button size="sm" variant="plain" onClick={() => setEditing(null)}>
+                      Cancel
+                    </Button>
+                    <Button size="sm" type="submit" variant="filled">
+                      Save
+                    </Button>
+                  </div>
+                </form>
+              ) : a.note ? (
+                <p className="mt-2 whitespace-pre-wrap text-footnote text-label-2">{a.note}</p>
+              ) : null}
+
+              {editing === a.id ? null : (
+                <div className="mt-2 flex gap-1">
+                  <Button
+                    size="sm"
+                    variant="plain-muted"
+                    className="px-2"
+                    onClick={() => {
+                      setEditing(a.id);
+                      setNoteDraft(a.note ?? '');
+                    }}
+                  >
+                    {a.note ? 'Edit note' : 'Add note'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="plain-danger"
+                    className="px-2"
+                    onClick={() => del.mutate(a.id)}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </>
+  );
+
+  return (
+    <Layer
+      open={open}
+      onClose={onClose}
+      kind={compact ? 'sheet' : 'panel'}
+      side="right"
+      labelledBy={titleId}
+      // No scrim on the desktop panel: it runs alongside reading rather than
+      // interrupting it. The sheet does dim, because it covers the article.
+      backdrop={compact ? 'dim' : 'none'}
+      autoFocus={false}
+    >
+      {body}
+    </Layer>
   );
 }

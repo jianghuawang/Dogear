@@ -1,25 +1,40 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
-import type { LibraryFilter, LibraryView } from '@dogear/shared';
-import { useItems, useUpdateItem } from '../queries';
+import type { ItemSummary, LibraryFilter, LibraryView } from '@dogear/shared';
+import { useDeleteItem, useItems, useUpdateItem } from '../queries';
+import { DeleteItemDialog } from '../components/DeleteItemDialog';
 import { ItemRow } from '../components/ItemRow';
-import { Empty, ErrorState, Loading } from '../components/States';
+import { Empty, ErrorState, ListSkeleton, Spinner } from '../components/States';
+import { Layer, LayerHeader, useDialogIds } from '../components/ui/Layer';
+import { Button, SegmentedControl } from '../components/ui/Controls';
 import { syncOfflineCache } from '../lib/pwa';
-import { cn, isTextEntryTarget } from '../util';
+import { haptic } from '../lib/haptics';
+import { isTextEntryTarget } from '../util';
 
-const FILTERS: Array<{ id: LibraryFilter; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'articles', label: 'Articles' },
-  { id: 'threads', label: 'Threads' },
-];
+const FILTERS = [
+  { value: 'all', label: 'All' },
+  { value: 'articles', label: 'Articles' },
+  { value: 'threads', label: 'Threads' },
+] as const satisfies ReadonlyArray<{ value: LibraryFilter; label: string }>;
+
+/** Scroll distance over which the large title hands off to the compact one. */
+const TITLE_COLLAPSE = 44;
 
 export function Library({ view, tag }: { view: LibraryView; tag?: string }): React.ReactElement {
   const [filter, setFilter] = useState<LibraryFilter>('all');
   const [selIdx, setSelIdx] = useState(0);
   const [tagPromptFor, setTagPromptFor] = useState<number | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ItemSummary | null>(null);
   const navigate = useNavigate();
   const query = useItems(view, filter, tag ?? null);
   const update = useUpdateItem();
+  const deleteItem = useDeleteItem();
+
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const largeTitleRef = useRef<HTMLDivElement>(null);
+  const compactTitleRef = useRef<HTMLSpanElement>(null);
+  const edgeRef = useRef<HTMLDivElement>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
 
   const items = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data]);
 
@@ -27,23 +42,79 @@ export function Library({ view, tag }: { view: LibraryView; tag?: string }): Rea
     setSelIdx((i) => Math.min(i, Math.max(0, items.length - 1)));
   }, [items.length]);
 
-  // After a successful library sync, refresh the bounded offline cache.
   useEffect(() => {
     if (view === 'inbox' && !tag && query.isSuccess && items.length > 0) {
       syncOfflineCache(items.map((i) => i.id));
     }
   }, [view, tag, query.isSuccess, items]);
 
+  /**
+   * The title collapses continuously with the scroll rather than snapping at
+   * a breakpoint, and the separator under the bar only appears once content
+   * is actually behind it.
+   */
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    let frame = 0;
+    const paint = (): void => {
+      frame = 0;
+      const t = Math.min(1, Math.max(0, scroller.scrollTop / TITLE_COLLAPSE));
+      const large = largeTitleRef.current;
+      if (large) {
+        large.style.opacity = String(1 - t);
+        large.style.transform = `translateY(${-t * 10}px) scale(${1 - 0.08 * t})`;
+      }
+      if (compactTitleRef.current) compactTitleRef.current.style.opacity = String(t);
+      if (edgeRef.current) edgeRef.current.style.opacity = String(Math.min(1, scroller.scrollTop / 12));
+    };
+    const onScroll = (): void => {
+      if (!frame) frame = requestAnimationFrame(paint);
+    };
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    paint();
+    return () => {
+      scroller.removeEventListener('scroll', onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, []);
+
+  /** Load the next page as it comes into view instead of asking for a click. */
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel || !query.hasNextPage) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting) && !query.isFetchingNextPage) void query.fetchNextPage();
+      },
+      { rootMargin: '600px' }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [query.hasNextPage, query.isFetchingNextPage, query]);
+
+  const archiveItem = useCallback(
+    (item: ItemSummary) => update.mutate({ id: item.id, body: { archived: !item.archived } }),
+    [update]
+  );
+  const favoriteItem = useCallback(
+    (item: ItemSummary) => update.mutate({ id: item.id, body: { favorite: !item.favorite } }),
+    [update]
+  );
+
   const onKey = useCallback(
     (e: KeyboardEvent) => {
-      if (isTextEntryTarget(e) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isTextEntryTarget(e) || e.metaKey || e.ctrlKey || e.altKey || deleteTarget) return;
       const item = items[selIdx];
+      const scrollTo = (index: number): void => {
+        document.querySelector(`[data-item-row="${items[index]?.id}"]`)?.scrollIntoView({ block: 'nearest' });
+      };
       switch (e.key) {
         case 'j':
           e.preventDefault();
           setSelIdx((i) => {
             const next = Math.min(i + 1, items.length - 1);
-            document.querySelector(`[data-item-row="${items[next]?.id}"]`)?.scrollIntoView({ block: 'nearest' });
+            scrollTo(next);
             return next;
           });
           break;
@@ -51,7 +122,7 @@ export function Library({ view, tag }: { view: LibraryView; tag?: string }): Rea
           e.preventDefault();
           setSelIdx((i) => {
             const next = Math.max(i - 1, 0);
-            document.querySelector(`[data-item-row="${items[next]?.id}"]`)?.scrollIntoView({ block: 'nearest' });
+            scrollTo(next);
             return next;
           });
           break;
@@ -59,10 +130,16 @@ export function Library({ view, tag }: { view: LibraryView; tag?: string }): Rea
           if (item) navigate({ to: '/read/$itemId', params: { itemId: String(item.id) } });
           break;
         case 'e':
-          if (item) update.mutate({ id: item.id, body: { archived: !item.archived } });
+          if (item) {
+            haptic('select');
+            archiveItem(item);
+          }
           break;
         case 'f':
-          if (item) update.mutate({ id: item.id, body: { favorite: !item.favorite } });
+          if (item) {
+            haptic('select');
+            favoriteItem(item);
+          }
           break;
         case 't':
           if (item) {
@@ -75,7 +152,7 @@ export function Library({ view, tag }: { view: LibraryView; tag?: string }): Rea
           break;
       }
     },
-    [items, selIdx, navigate, update]
+    [items, selIdx, navigate, deleteTarget, archiveItem, favoriteItem]
   );
 
   useEffect(() => {
@@ -83,95 +160,160 @@ export function Library({ view, tag }: { view: LibraryView; tag?: string }): Rea
     return () => window.removeEventListener('keydown', onKey);
   }, [onKey]);
 
-  const title = tag ? `# ${tag}` : view === 'inbox' ? 'Inbox' : view === 'archive' ? 'Archive' : 'Favorites';
+  const title = tag ? tag : view === 'inbox' ? 'Inbox' : view === 'archive' ? 'Archive' : 'Favorites';
 
   return (
     <div className="flex h-full flex-col">
-      <header className="flex items-center justify-between border-b border-stone-200 px-4 py-2.5 dark:border-stone-800">
-        <h1 className="text-sm font-semibold text-stone-900 dark:text-stone-100">{title}</h1>
-        <div role="tablist" aria-label="Type filter" className="flex gap-1">
-          {FILTERS.map((f) => (
-            <button
-              key={f.id}
-              role="tab"
-              aria-selected={filter === f.id}
-              onClick={() => setFilter(f.id)}
-              className={cn(
-                'rounded-md px-2.5 py-1 text-xs font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500',
-                filter === f.id
-                  ? 'bg-stone-200 text-stone-900 dark:bg-stone-700 dark:text-stone-100'
-                  : 'text-stone-500 hover:bg-stone-100 dark:text-stone-400 dark:hover:bg-stone-800'
-              )}
-            >
-              {f.label}
-            </button>
-          ))}
+      {/* Floating chrome: content scrolls under it, and it earns a separator
+          only once something is behind it. */}
+      <header className="relative z-chrome shrink-0 material-bar">
+        <div className="flex h-11 items-center gap-3 px-4">
+          <span
+            ref={compactTitleRef}
+            className="min-w-0 truncate text-headline vibrant"
+            style={{ opacity: 0 }}
+            aria-hidden
+          >
+            {tag ? `#${title}` : title}
+          </span>
+          <div className="ml-auto">
+            <SegmentedControl value={filter} onChange={setFilter} options={FILTERS} label="Filter by type" />
+          </div>
         </div>
+        <div
+          ref={largeTitleRef}
+          className="origin-left px-4 pb-2"
+          style={{ transformOrigin: 'left center' }}
+        >
+          <h1 className="text-large-title text-label">
+            {tag ? <span className="text-label-3">#</span> : null}
+            {title}
+          </h1>
+        </div>
+        <div
+          ref={edgeRef}
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-full h-px bg-separator"
+          style={{ opacity: 0 }}
+        />
       </header>
 
-      <div className="flex-1 overflow-y-auto">
-        {query.isLoading ? <Loading /> : null}
+      <div ref={scrollRef} data-scroll className="min-h-0 flex-1 overflow-y-auto">
+        {query.isLoading ? <ListSkeleton /> : null}
         {query.isError ? <ErrorState error={query.error} onRetry={() => query.refetch()} /> : null}
         {query.isSuccess && items.length === 0 ? (
           <Empty
-            title={view === 'inbox' ? 'Your inbox is empty' : 'Nothing here yet'}
-            hint="Save something with the extension, the bookmarklet, or Settings → Save a URL."
+            icon={view === 'favorites' ? 'star' : view === 'archive' ? 'archive' : 'inbox'}
+            title={
+              view === 'inbox' ? 'Your inbox is empty' : view === 'archive' ? 'Nothing archived yet' : 'No favorites yet'
+            }
+            hint="Save pages with the Chrome extension, the bookmarklet, the share sheet, or from Settings."
+            action={
+              <Button variant="tinted" onClick={() => navigate({ to: '/settings' })}>
+                Save a URL
+              </Button>
+            }
           />
         ) : null}
+
         <ul aria-label="Items">
           {items.map((item, i) => (
-            <li key={item.id}>
-              <ItemRow item={item} selected={i === selIdx} />
+            // A real border, not an inset hairline: the row paints its own
+            // opaque background over the whole content box, which would cover
+            // an inset shadow but cannot cover a border.
+            <li key={item.id} className="border-b border-separator">
+              <ItemRow
+                item={item}
+                selected={i === selIdx}
+                onArchive={archiveItem}
+                onFavorite={favoriteItem}
+                onDelete={(target) => {
+                  deleteItem.reset();
+                  setDeleteTarget(target);
+                }}
+              />
             </li>
           ))}
         </ul>
-        {query.hasNextPage ? (
-          <div className="p-4 text-center">
-            <button
-              type="button"
-              onClick={() => query.fetchNextPage()}
-              disabled={query.isFetchingNextPage}
-              className="rounded-md border border-stone-300 px-4 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-100 dark:border-stone-600 dark:text-stone-300 dark:hover:bg-stone-800"
-            >
-              {query.isFetchingNextPage ? 'Loading…' : 'Load more'}
-            </button>
-          </div>
-        ) : null}
+
+        <div ref={sentinelRef} className="flex justify-center py-6" aria-hidden={!query.hasNextPage}>
+          {query.isFetchingNextPage ? (
+            <span className="text-label-3">
+              <Spinner />
+            </span>
+          ) : null}
+        </div>
       </div>
 
-      {tagPromptFor !== null ? (
-        <TagDialog
-          initial={items.find((i) => i.id === tagPromptFor)?.tags ?? []}
-          onSave={(tags) => {
-            update.mutate({ id: tagPromptFor, body: { tags } });
-            setTagPromptFor(null);
-          }}
-          onClose={() => setTagPromptFor(null)}
-        />
-      ) : null}
-
-      <footer className="hidden border-t border-stone-200 px-4 py-1.5 text-[11px] text-stone-400 dark:border-stone-800 md:block">
-        j/k navigate · Enter open · e archive · f favorite · t tag · u copy URL · ⌘K search
+      {/* Discoverability without clutter: the shortcuts are only offered where
+          a keyboard actually exists. */}
+      <footer className="hidden shrink-0 items-center gap-3 px-4 py-1.5 text-caption-2 text-label-3 hairline-t md:flex">
+        <Shortcut keys="J K" action="Navigate" />
+        <Shortcut keys="↵" action="Open" />
+        <Shortcut keys="E" action="Archive" />
+        <Shortcut keys="F" action="Favorite" />
+        <Shortcut keys="T" action="Tag" />
+        <Shortcut keys="U" action="Copy URL" />
+        <Shortcut keys="⌘K" action="Search" />
       </footer>
+
+      <TagDialog
+        open={tagPromptFor !== null}
+        initial={items.find((i) => i.id === tagPromptFor)?.tags ?? []}
+        onSave={(tags) => {
+          if (tagPromptFor !== null) update.mutate({ id: tagPromptFor, body: { tags } });
+          setTagPromptFor(null);
+        }}
+        onClose={() => setTagPromptFor(null)}
+      />
+
+      <DeleteItemDialog
+        open={deleteTarget !== null}
+        title={deleteTarget?.title ?? ''}
+        pending={deleteItem.isPending}
+        error={deleteItem.error}
+        onClose={() => {
+          if (!deleteItem.isPending) setDeleteTarget(null);
+        }}
+        onConfirm={() => {
+          if (deleteTarget) deleteItem.mutate(deleteTarget.id, { onSuccess: () => setDeleteTarget(null) });
+        }}
+      />
     </div>
   );
 }
 
+function Shortcut({ keys, action }: { keys: string; action: string }): React.ReactElement {
+  return (
+    <span className="flex items-center gap-1">
+      <kbd className="rounded bg-fill-3 px-1.5 py-0.5 font-sans text-caption-2 text-label-2">{keys}</kbd>
+      {action}
+    </span>
+  );
+}
+
 function TagDialog({
+  open,
   initial,
   onSave,
   onClose,
 }: {
+  open: boolean;
   initial: string[];
   onSave: (tags: string[]) => void;
   onClose: () => void;
 }): React.ReactElement {
-  const [value, setValue] = useState(initial.join(', '));
+  const [value, setValue] = useState('');
+  const { titleId } = useDialogIds();
+
+  // Re-seed each time it opens, so a cancelled edit never leaks into the next.
+  useEffect(() => {
+    if (open) setValue(initial.join(', '));
+  }, [open]);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="Edit tags" onClick={onClose}>
+    <Layer open={open} onClose={onClose} kind="modal" labelledBy={titleId}>
       <form
-        className="w-full max-w-sm rounded-xl border border-stone-200 bg-white p-4 shadow-2xl dark:border-stone-700 dark:bg-stone-900"
-        onClick={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault();
           onSave(
@@ -182,26 +324,27 @@ function TagDialog({
           );
         }}
       >
-        <label className="block text-xs font-medium text-stone-500 dark:text-stone-400" htmlFor="tag-input">
-          Tags (comma separated)
-        </label>
-        <input
-          id="tag-input"
-          autoFocus
-          value={value}
-          onChange={(e) => setValue(e.target.value)}
-          onKeyDown={(e) => e.key === 'Escape' && onClose()}
-          className="mt-1 w-full rounded-md border border-stone-300 bg-transparent px-2 py-1.5 text-sm text-stone-900 dark:border-stone-600 dark:text-stone-100"
-        />
-        <div className="mt-3 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-md px-3 py-1.5 text-xs text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800">
-            Cancel
-          </button>
-          <button type="submit" className="rounded-md bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700">
-            Save
-          </button>
+        <LayerHeader title="Tags" titleId={titleId} onClose={onClose} />
+        <div className="px-4 pb-4">
+          <input
+            autoFocus
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            placeholder="research, to-read"
+            aria-label="Tags, comma separated"
+            className="w-full rounded-md bg-fill-3 px-3 py-2.5 text-body text-label outline-none"
+          />
+          <p className="mt-1.5 text-caption text-label-3">Separate tags with commas.</p>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="plain" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="filled" feedback="success">
+              Save
+            </Button>
+          </div>
         </div>
       </form>
-    </div>
+    </Layer>
   );
 }

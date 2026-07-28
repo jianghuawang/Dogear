@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -13,11 +13,16 @@ import {
 import './styles.css';
 import { applyTheme } from './theme';
 import { installShareFlush } from './lib/pwa';
+import { usePageSwipe } from './lib/use-page-swipe';
 import { useMe, useSaveUrl } from './queries';
 import { ApiClientError } from './api';
 import { Sidebar } from './components/Sidebar';
 import { CommandPalette } from './components/CommandPalette';
-import { Loading } from './components/States';
+import { ErrorState, Loading } from './components/States';
+import { Layer } from './components/ui/Layer';
+import { IconButton } from './components/ui/Controls';
+import { Icon } from './components/ui/Icon';
+import { Logo } from './components/ui/Logo';
 import { Library } from './pages/Library';
 import { Login } from './pages/Login';
 import { Reader } from './pages/Reader';
@@ -37,6 +42,11 @@ function Shell(): React.ReactElement {
   const navigate = useNavigate();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const pageRef = useRef<HTMLDivElement>(null);
+
+  // Edge-swipe back/forward. Suspended while the drawer is open, since that
+  // gesture already owns the left edge.
+  usePageSwipe(pageRef, !sidebarOpen);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -55,40 +65,52 @@ function Shell(): React.ReactElement {
     }
   }, [me.isError, me.error, navigate]);
 
-  if (me.isLoading) return <Loading label="Loading Dogear…" />;
+  if (me.isLoading) return <Loading label="Loading your library…" />;
   if (me.isError) return <Loading label="Redirecting to sign-in…" />;
 
   return (
-    <div className="flex h-screen bg-stone-50 text-stone-900 dark:bg-stone-950 dark:text-stone-100">
-      <aside className="hidden w-60 shrink-0 border-r border-stone-200 bg-stone-100/60 dark:border-stone-800 dark:bg-stone-900/60 md:block">
+    <div className="flex h-[100dvh] bg-bg text-label">
+      {/* Structural region: a heavier material than the floating controls
+          inside it, so the hierarchy reads without a hard border. */}
+      <aside className="hidden w-[15.5rem] shrink-0 bg-grouped pl-safe-l hairline-b md:block">
         <Sidebar />
       </aside>
-      {sidebarOpen ? (
-        <div className="fixed inset-0 z-40 flex md:hidden" role="dialog" aria-modal="true">
-          <div className="w-64 border-r border-stone-200 bg-stone-100 dark:border-stone-800 dark:bg-stone-900">
-            <Sidebar onClose={() => setSidebarOpen(false)} />
-          </div>
-          <div className="flex-1 bg-black/40" onClick={() => setSidebarOpen(false)} />
-        </div>
-      ) : null}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex items-center gap-2 border-b border-stone-200 px-3 py-2 dark:border-stone-800 md:hidden">
-          <button type="button" aria-label="Open menu" onClick={() => setSidebarOpen(true)} className="rounded p-1 text-stone-600 dark:text-stone-300">
-            ☰
-          </button>
-          <span className="text-sm font-semibold">Dogear</span>
+
+      <Layer
+        open={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
+        kind="panel"
+        side="left"
+        label="Library navigation"
+        className="bg-grouped"
+      >
+        <Sidebar onClose={() => setSidebarOpen(false)} />
+      </Layer>
+
+      <div ref={pageRef} className="flex min-w-0 flex-1 flex-col will-change-transform">
+        {/* Compact-width chrome. Floats over the content rather than taking
+            a fixed strip out of it. */}
+        <div className="relative z-chrome flex shrink-0 items-center gap-1 px-1 pt-safe-t material-bar hairline-b md:hidden">
+          <IconButton label="Open navigation" onClick={() => setSidebarOpen(true)}>
+            <Icon name="sidebar" size={21} />
+          </IconButton>
+          <Logo size={19} className="text-tint" />
+          <span className="text-headline vibrant">Dogear</span>
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
-            className="ml-auto rounded-md border border-stone-300 px-2 py-1 text-xs text-stone-500 dark:border-stone-600 dark:text-stone-400"
+            className="ml-auto mr-1 inline-flex h-9 items-center gap-1.5 rounded-full bg-fill-3 px-3.5 text-footnote text-label-2 transition-colors hover:bg-fill-2"
           >
-            Search ⌘K
+            <Icon name="search" size={15} />
+            Search
           </button>
         </div>
-        <main className="min-h-0 flex-1 overflow-y-auto">
+
+        <main data-scroll className="min-h-0 flex-1 overflow-y-auto">
           <Outlet />
         </main>
       </div>
+
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
     </div>
   );
@@ -152,13 +174,8 @@ const saveRoute = createRoute({
         .then((res) => navigate({ to: '/read/$itemId', params: { itemId: String(res.itemId) } }))
         .catch((err: unknown) => setError(err instanceof ApiClientError ? err.message : 'Save failed'));
     }, [url]);
-    if (!url) return <div className="p-8 text-sm">No URL provided.</div>;
-    if (error)
-      return (
-        <div className="p-8 text-sm" role="alert">
-          Could not save: {error}
-        </div>
-      );
+    if (!url) return <ErrorState error={new Error('No URL was provided to save.')} />;
+    if (error) return <ErrorState error={new Error(`Could not save that page. ${error}`)} />;
     return <Loading label={`Saving ${url}…`} />;
   },
 });

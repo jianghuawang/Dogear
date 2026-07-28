@@ -1,6 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { toPng } from 'html-to-image';
 import type { ItemDetail } from '@dogear/shared';
+import { Layer, LayerHeader, useDialogIds } from './ui/Layer';
+import { Button } from './ui/Controls';
+import { Icon } from './ui/Icon';
 import { cn } from '../util';
 
 /**
@@ -60,6 +63,7 @@ export function QuoteCardDialog({ item, quote, tweetAuthor, onClose }: Props): R
   const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const { titleId } = useDialogIds();
 
   const size = RATIO_SIZE[ratio];
   const previewScale = 320 / size.w;
@@ -113,30 +117,52 @@ export function QuoteCardDialog({ item, quote, tweetAuthor, onClose }: Props): R
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Quote card" onClick={onClose}>
-      <div className="w-full max-w-2xl rounded-xl border border-stone-200 bg-white p-4 text-stone-900 shadow-2xl dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <div role="radiogroup" aria-label="Template" className="flex flex-wrap gap-1">
-            {(['warm-paper', 'ink-dark', 'gradient', 'minimal-white', ...(isTweet ? (['tweet'] as const) : [])] as TemplateId[]).map((t) => (
-              <button
-                key={t}
-                role="radio"
-                aria-checked={template === t}
-                onClick={() => setTemplate(t)}
-                className={cn('rounded-md border px-2 py-1 text-xs capitalize', template === t ? 'border-amber-500 bg-amber-50 dark:bg-amber-900/20' : 'border-stone-300 dark:border-stone-600')}
-              >
-                {t.replace('-', ' ')}
-              </button>
-            ))}
+    <Layer open onClose={onClose} kind="modal" labelledBy={titleId} className="max-w-2xl">
+      <LayerHeader title="Quote card" titleId={titleId} onClose={onClose} />
+      <div className="max-h-[80vh] overflow-y-auto px-4 pb-4" data-scroll>
+        <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+          {/* Each swatch previews the template it applies, rather than naming
+              a style the user then has to imagine. */}
+          <div role="radiogroup" aria-label="Template" className="flex flex-wrap gap-1.5">
+            {(['warm-paper', 'ink-dark', 'gradient', 'minimal-white', ...(isTweet ? (['tweet'] as const) : [])] as TemplateId[]).map((t) => {
+              const swatch =
+                t === 'tweet'
+                  ? { bg: '#0f1419', color: '#e7e9ea' }
+                  : { bg: TEMPLATES[t].bg, color: TEMPLATES[t].color };
+              const selected = template === t;
+              return (
+                <button
+                  key={t}
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => setTemplate(t)}
+                  title={t.replace('-', ' ')}
+                  style={{ background: swatch.bg, color: swatch.color }}
+                  className={cn(
+                    'flex h-9 w-9 items-center justify-center rounded-md font-serif text-footnote transition-shadow',
+                    selected
+                      ? 'shadow-[0_0_0_2px_rgb(var(--c-tint))]'
+                      : 'shadow-[inset_0_0_0_1px_var(--separator)] hover:shadow-[inset_0_0_0_1px_var(--label-3)]'
+                  )}
+                >
+                  <span className="sr-only">{t.replace('-', ' ')}</span>
+                  <span aria-hidden>“</span>
+                </button>
+              );
+            })}
           </div>
-          <div role="radiogroup" aria-label="Aspect ratio" className="ml-auto flex gap-1">
+
+          <div role="radiogroup" aria-label="Aspect ratio" className="ml-auto flex gap-1 rounded-md bg-fill-3 p-0.5">
             {(['1:1', '4:5', '3:4'] as Ratio[]).map((r) => (
               <button
                 key={r}
                 role="radio"
                 aria-checked={ratio === r}
                 onClick={() => setRatio(r)}
-                className={cn('rounded-md border px-2 py-1 text-xs', ratio === r ? 'border-amber-500 bg-amber-50 dark:bg-amber-900/20' : 'border-stone-300 dark:border-stone-600')}
+                className={cn(
+                  'min-h-[32px] rounded-[7px] px-3 text-footnote transition-colors',
+                  ratio === r ? 'bg-surface font-550 text-label shadow-chip' : 'text-label-2 hover:text-label'
+                )}
               >
                 {r}
               </button>
@@ -144,7 +170,7 @@ export function QuoteCardDialog({ item, quote, tweetAuthor, onClose }: Props): R
           </div>
         </div>
 
-        <div className="flex justify-center overflow-hidden rounded-lg bg-stone-100 p-4 dark:bg-stone-800">
+        <div className="flex justify-center overflow-hidden rounded-lg bg-fill-3 p-4">
           <div style={{ width: size.w * previewScale, height: size.h * previewScale, overflow: 'hidden' }}>
             {/* The actual card is rendered full-size and scaled for preview;
                 html-to-image captures the unscaled node. */}
@@ -193,24 +219,24 @@ export function QuoteCardDialog({ item, quote, tweetAuthor, onClose }: Props): R
         </div>
 
         {error ? (
-          <p role="alert" className="mt-2 text-xs text-red-600 dark:text-red-400">
+          <p role="alert" className="mt-3 flex items-start gap-1.5 text-footnote text-danger">
+            <span className="mt-px shrink-0">
+              <Icon name="warning" size={14} />
+            </span>
             {error}
           </p>
         ) : null}
-        <div className="mt-3 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-md px-3 py-1.5 text-xs opacity-60 hover:opacity-100">
+
+        <div className="mt-4 flex justify-end gap-2">
+          <Button variant="plain" onClick={onClose}>
             Close
-          </button>
-          <button
-            type="button"
-            onClick={() => void doExport()}
-            disabled={exporting}
-            className="rounded-md bg-amber-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-60"
-          >
+          </Button>
+          <Button variant="filled" onClick={() => void doExport()} disabled={exporting} feedback="success">
+            <Icon name="download" size={17} />
             {exporting ? 'Exporting…' : 'Export PNG'}
-          </button>
+          </Button>
         </div>
       </div>
-    </div>
+    </Layer>
   );
 }
