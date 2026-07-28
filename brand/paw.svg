@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="#d97706" role="img" aria-label="Dogear">
+  <title>Dogear</title>
+  <!--
+    The Dogear paw — the 🐾 the app has always used, drawn properly.
+
+    The emoji was the problem it solves: an emoji is painted by the system's
+    colour emoji font, so it ignores the surrounding text colour entirely and
+    stays the same dark brown on every background. On X's dim and lights-out
+    themes that leaves it barely visible against the action bar, and it can
+    never match the row of icons it sits in.
+
+    Drawn as SVG it takes fill/currentColor, so in the extension it inherits
+    exactly the grey X gives reply/repost/like and turns amber on hover — legible
+    on white, dim (#15202b) and black alike.
+
+    Four toes on an arc plus one pad, sized so the pad is unmistakably the
+    largest shape (that silhouette is what reads as "paw" at 18px). Toes stay
+    clear of the pad rather than merging into it, which is what keeps the print
+    legible when it is scaled down.
+
+    This file carries the brand amber so it renders correctly wherever it is
+    used as a plain image (the README, for one). Code that needs it to follow
+    a host colour rebuilds the same ellipses with currentColor — see
+    apps/extension/src/lib/paw.ts, which a test keeps in step with this file.
+  -->
+  <ellipse cx="4.5" cy="11.8" rx="2.2" ry="2.95" transform="rotate(-24 4.5 11.8)"/>
+  <ellipse cx="9" cy="7.4" rx="2.35" ry="3.2" transform="rotate(-9 9 7.4)"/>
+  <ellipse cx="15" cy="7.4" rx="2.35" ry="3.2" transform="rotate(9 15 7.4)"/>
+  <ellipse cx="19.5" cy="11.8" rx="2.2" ry="2.95" transform="rotate(24 19.5 11.8)"/>
+  <ellipse cx="12" cy="16.5" rx="5.5" ry="4.3"/>
+</svg>

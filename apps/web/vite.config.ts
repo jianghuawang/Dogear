@@ -10,7 +10,10 @@ export default defineConfig({
       srcDir: 'src',
       filename: 'sw.ts',
       registerType: 'autoUpdate',
-      injectRegister: 'auto',
+      // Explicit, not 'auto': the server's CSP sets `script-src 'self'`, so
+      // the registration must stay an external /registerSW.js and never be
+      // inlined into index.html.
+      injectRegister: 'script-defer',
       manifest: {
         name: 'Dogear',
         short_name: 'Dogear',
@@ -20,9 +23,11 @@ export default defineConfig({
         display: 'standalone',
         start_url: '/',
         icons: [
-          { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
-          { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
-          { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: '/app-icon-192.png', sizes: '192x192', type: 'image/png' },
+          { src: '/app-icon-512.png', sizes: '512x512', type: 'image/png' },
+          // The paw spans ~64% of the canvas, centred — inside the maskable
+          // safe zone (the middle 80%), so the same art serves both.
+          { src: '/app-icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
         share_target: {
           action: '/share-target',
@@ -37,9 +42,13 @@ export default defineConfig({
     }),
   ],
   server: {
-    port: 5173,
+    // Deliberately not `PORT`: the root `dev` script runs the server and this
+    // app in parallel, and the server already uses `PORT`.
+    port: Number(process.env.WEB_PORT ?? 5173),
     proxy: {
-      '/api': 'http://localhost:3000',
+      // Overridable so a dev front end can be pointed at a throwaway API
+      // instance instead of whatever happens to hold port 3000.
+      '/api': process.env.DOGEAR_API_URL ?? 'http://localhost:3000',
     },
   },
   build: {

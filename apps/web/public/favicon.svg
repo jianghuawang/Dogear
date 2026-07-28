@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Dogear">
+  <title>Dogear</title>
+  <!--
+    App icon: the Dogear paw on a tile, for the places that need a standalone
+    square — browser tab, installed PWA, extension toolbar and store listing.
+
+    The tile is amber with an ink paw rather than the reverse. A favicon has to
+    survive on browser chrome we do not control, and an ink tile simply
+    disappears against a dark tab strip; amber is a saturated mid-tone that
+    holds against both light and dark. It also matches how the paw is framed on
+    the sign-in page, and uses only the two brand colours.
+
+    The paw spans ~64% of the canvas, centred — comfortably inside the maskable
+    safe zone (the middle 80%), so the same art serves the maskable slot too.
+
+    Geometry is the canonical paw from brand/paw.svg, scaled 17.5×.
+  -->
+  <rect width="512" height="512" rx="114" fill="#D97706"/>
+  <g fill="#1C1917" transform="translate(46 37.25) scale(17.5)">
+    <ellipse cx="4.5" cy="11.8" rx="2.2" ry="2.95" transform="rotate(-24 4.5 11.8)"/>
+    <ellipse cx="9" cy="7.4" rx="2.35" ry="3.2" transform="rotate(-9 9 7.4)"/>
+    <ellipse cx="15" cy="7.4" rx="2.35" ry="3.2" transform="rotate(9 15 7.4)"/>
+    <ellipse cx="19.5" cy="11.8" rx="2.2" ry="2.95" transform="rotate(24 19.5 11.8)"/>
+    <ellipse cx="12" cy="16.5" rx="5.5" ry="4.3"/>
+  </g>
+</svg>
