@@ -2,6 +2,16 @@
   "name": "dogear",
   "private": true,
   "version": "0.1.0",
+  "description": "Self-hostable read-it-later system with first-class X/Twitter thread support",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jianghuawang/Dogear.git"
+  },
+  "homepage": "https://github.com/jianghuawang/Dogear#readme",
+  "bugs": {
+    "url": "https://github.com/jianghuawang/Dogear/issues"
+  },
   "packageManager": "pnpm@10.33.0",
   "engines": {
     "node": ">=20"

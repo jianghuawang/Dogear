@@ -15,3 +15,6 @@ apps/web/dev-dist/
 # project-scoped skills such as apps/web/.claude/ stay tracked.
 /.claude/
 /.serena/
+
+# Build prompts kept locally, not published.
+/doc/

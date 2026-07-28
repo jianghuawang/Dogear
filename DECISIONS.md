@@ -2,10 +2,12 @@
 
 Non-obvious product and architecture decisions, newest last.
 
-## D-001: Repo layout and prompt docs
-The directory contained only `doc/` with prior prompt drafts. `doc/prompt_v3.md`
-matches the authoritative run prompt; earlier drafts are kept for provenance.
-The monorepo is built at the repo root alongside `doc/`.
+## D-001: Repo layout
+A pnpm monorepo at the repo root: `apps/server`, `apps/web` and
+`apps/extension` for the three deliverables, and `packages/shared` for the Zod
+schemas, types and anchor-resolution algorithm that more than one of them
+needs. Shared code lives there rather than being duplicated or reached for
+across app boundaries.
 
 ## D-002: DOM implementation for server-side Readability
 Use `linkedom` rather than `jsdom` for server-side extraction: much smaller,

@@ -303,8 +303,26 @@ only re-translate changed blocks.
 make dev / typecheck / lint / build / test / docker
 pnpm --filter @dogear/server seed          # sample data (demo@dogear.local)
 pnpm --filter @dogear/server migrate:generate  # after schema changes
-./build-assets.sh                          # derive icon sizes from icon-512.png
+./build-assets.sh                          # regenerate icons from brand/*.svg
 ```
 
 `pnpm test` runs the full CI-safe suite (230+ tests) with local fakes only —
 no network, no paid services, no live X.
+
+## Contributing
+
+Issues and pull requests are welcome. Before opening a PR:
+
+```bash
+pnpm install
+pnpm typecheck && pnpm lint && pnpm test
+```
+
+All three must pass. New behaviour wants a test — the suite deliberately runs
+with local fakes only, so anything requiring the network, a paid service, or
+the live X DOM belongs behind a fixture. If you change X selectors, see the
+`selectors.ts` maintenance procedure above.
+
+## Licence
+
+[MIT](./LICENSE) © Pierre Wang

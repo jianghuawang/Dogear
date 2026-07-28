@@ -5,8 +5,9 @@
 > resume from here. Keep it updated after every meaningful step. See also
 > `IMPLEMENTATION_STATUS.md` (requirement-level status) and `DECISIONS.md`.
 
-**Spec**: The full requirements live in `doc/prompt_v3.md` (the authoritative
-prompt for this run). Read it before resuming.
+**Spec**: `IMPLEMENTATION_STATUS.md` carries the requirement-level status and
+`DECISIONS.md` the reasoning behind non-obvious choices. Read both before
+resuming.
 
 **Working rules for whoever resumes**:
 - Commit after each completed priority tier with a clear message.
