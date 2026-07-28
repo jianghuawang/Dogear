@@ -253,6 +253,22 @@ export async function importOmnivoreZip(db: Db, userId: number, zip: Buffer): Pr
 // Pocket CSV / HTML
 // ---------------------------------------------------------------------------
 
+/**
+ * Convert a Pocket `time_added` (Unix seconds) to ISO, or null.
+ *
+ * Digit-shaped is not the same as in-range: `new Date(n * 1000)` past
+ * ±8.64e15 ms is an Invalid Date whose `toISOString()` throws. That throw
+ * happens while records are being built, outside the per-record error
+ * handling in runImport, so one absurd timestamp would abort an entire
+ * import instead of failing its own row.
+ */
+export function pocketTimeToIso(value: string | undefined): string | null {
+  if (!value || !/^\d{1,15}$/.test(value)) return null;
+  const ms = Number(value) * 1000;
+  if (!Number.isFinite(ms) || Math.abs(ms) > 8.64e15) return null;
+  return new Date(ms).toISOString();
+}
+
 /** Minimal RFC-4180 CSV parser (quoted fields, escaped quotes). */
 export function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
@@ -302,10 +318,7 @@ export function importPocketCsv(db: Db, userId: number, csvText: string): Import
   const records: ImportedRecord[] = rows.slice(1).map((r) => ({
     url: r[urlIdx] ?? '',
     title: (titleIdx !== -1 ? r[titleIdx] : '') || (r[urlIdx] ?? ''),
-    savedAt:
-      timeIdx !== -1 && r[timeIdx] && /^\d+$/.test(r[timeIdx]!)
-        ? new Date(Number(r[timeIdx]) * 1000).toISOString()
-        : null,
+    savedAt: timeIdx !== -1 ? pocketTimeToIso(r[timeIdx]) : null,
     publishedTime: null,
     tags: tagsIdx !== -1 && r[tagsIdx] ? r[tagsIdx]!.split('|').map((t) => t.trim()).filter(Boolean) : [],
     contentHTML: null,
@@ -328,7 +341,7 @@ export function importPocketHtml(db: Db, userId: number, html: string): ImportRe
     records.push({
       url: href,
       title: title || href,
-      savedAt: timeAdded ? new Date(Number(timeAdded) * 1000).toISOString() : null,
+      savedAt: pocketTimeToIso(timeAdded),
       publishedTime: null,
       tags: tagsAttr.split(',').map((t) => t.trim()).filter(Boolean),
       contentHTML: null,

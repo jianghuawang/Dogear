@@ -20,17 +20,19 @@ import {
 } from '../lib/auth';
 import { AppError } from '../lib/errors';
 import { limiters } from '../lib/rate-limit';
-import { parseBody, rateLimit, requireAuth, type AppEnv } from './middleware';
+import { clientIp, isSecureRequest, parseBody, rateLimit, requireAuth, type AppEnv } from './middleware';
 import { and } from 'drizzle-orm';
 import type { Context } from 'hono';
 
 export const authRoutes = new Hono<AppEnv>();
 
 function setSessionCookie(c: Context<AppEnv>, sessionId: string): void {
-  const config = c.get('config');
   setCookie(c, SESSION_COOKIE, sessionId, {
     httpOnly: true,
-    secure: config.isProduction,
+    // Keyed to the actual transport, not the build mode: a Secure cookie sent
+    // over plain HTTP is discarded by the browser, which would break login
+    // outright for a production container published without a TLS proxy.
+    secure: isSecureRequest(c),
     sameSite: 'Lax',
     path: '/',
     maxAge: 30 * 24 * 60 * 60,
@@ -47,7 +49,7 @@ authRoutes.get('/bootstrap', (c) => {
   return c.json(status);
 });
 
-authRoutes.post('/auth/register', rateLimit(limiters.login, (c) => `reg:${c.req.header('x-forwarded-for') ?? 'local'}`), async (c) => {
+authRoutes.post('/auth/register', rateLimit(limiters.login, (c) => `reg:${clientIp(c)}`), async (c) => {
   const db = c.get('db');
   const config = c.get('config');
   const body = await parseBody(c, RegisterRequest);
@@ -76,7 +78,7 @@ authRoutes.post('/auth/register', rateLimit(limiters.login, (c) => `reg:${c.req.
   return c.json({ id: user.id, email: user.email, createdAt: user.createdAt }, 201);
 });
 
-authRoutes.post('/auth/login', rateLimit(limiters.login, (c) => `login:${c.req.header('x-forwarded-for') ?? 'local'}`), async (c) => {
+authRoutes.post('/auth/login', rateLimit(limiters.login, (c) => `login:${clientIp(c)}`), async (c) => {
   const db = c.get('db');
   const body = await parseBody(c, LoginRequest);
   const email = body.email.toLowerCase().trim();

@@ -6,7 +6,7 @@ import type { Config } from './config';
 import type { Db } from './db/index';
 import { AppError, errorResponse } from './lib/errors';
 import type { Logger } from './lib/logger';
-import { requestContext, type AppEnv } from './http/middleware';
+import { requestContext, securityHeaders, type AppEnv } from './http/middleware';
 import { authRoutes } from './http/routes-auth';
 import { captureRoutes } from './http/routes-capture';
 import { itemRoutes } from './http/routes-items';
@@ -36,6 +36,7 @@ export function createApp(db: Db, config: Config, logger: Logger): Hono<AppEnv> 
   const app = new Hono<AppEnv>();
 
   app.use('*', requestContext(db, config, logger));
+  app.use('*', securityHeaders());
 
   app.onError((err, c) => {
     if (err instanceof AppError) {
@@ -65,11 +66,44 @@ export function createApp(db: Db, config: Config, logger: Logger): Hono<AppEnv> 
     errorResponse(c, new AppError('not_found', `No such API route: ${c.req.method} ${c.req.path}`))
   );
 
+  /**
+   * Content Security Policy for the app shell — the second line of defense
+   * behind the HTML sanitizer, for the one place sanitized third-party HTML
+   * is injected (web Reader's ArticleBody).
+   *
+   * `script-src 'self'` is exact, not aspirational: the built index.html
+   * carries no inline script, only hashed module bundles and the PWA's
+   * external registerSW.js. `style-src` must keep 'unsafe-inline' because
+   * React sets element style attributes throughout. `img-src` must keep
+   * https: because imported Omnivore/Pocket articles intentionally retain
+   * remote image URLs (D-008) rather than archiving them.
+   */
+  const APP_CSP = [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "frame-ancestors 'none'",
+    "form-action 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: https:",
+    "font-src 'self'",
+    "connect-src 'self'",
+    "manifest-src 'self'",
+    "worker-src 'self'",
+  ].join('; ');
+
   // Static SPA with index.html fallback.
   if (config.webDistDir && fs.existsSync(config.webDistDir)) {
     const distDir = path.resolve(config.webDistDir);
     app.get('*', (c) => {
-      const urlPath = decodeURIComponent(new URL(c.req.url).pathname);
+      let urlPath: string;
+      try {
+        urlPath = decodeURIComponent(new URL(c.req.url).pathname);
+      } catch {
+        // Malformed percent-escape: a bad request, not a server fault.
+        urlPath = '/';
+      }
       let filePath = path.resolve(path.join(distDir, urlPath));
       if (!filePath.startsWith(distDir + path.sep) && filePath !== distDir) {
         filePath = path.join(distDir, 'index.html');
@@ -84,6 +118,7 @@ export function createApp(db: Db, config: Config, logger: Logger): Hono<AppEnv> 
       return c.body(new Uint8Array(fs.readFileSync(filePath)), 200, {
         'Content-Type': mime,
         'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': APP_CSP,
         'Cache-Control': isHashedAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
       });
     });

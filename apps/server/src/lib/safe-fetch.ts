@@ -85,6 +85,31 @@ function addressBlocked(ip: string): boolean {
 }
 
 /**
+ * Fake-IP DNS detection. Proxy clients in "fake-IP" mode (Clash, Surge, …)
+ * answer every DNS query from the reserved benchmark range 198.18.0.0/15 and
+ * transparently route connections to those addresses through the proxy
+ * tunnel. Real public DNS never returns this range, so an answer consisting
+ * ENTIRELY of such addresses identifies that setup; blocking it would break
+ * every remote fetch on those machines. This exemption applies only to DNS
+ * answers — literal 198.18.x.x URLs are still rejected — and never to a
+ * mixed answer, which stays fully validated.
+ */
+export function isFakeIpDnsAnswer(addresses: string[]): boolean {
+  return addresses.length > 0 && addresses.every((a) => /^198\.(18|19)\.\d{1,3}\.\d{1,3}$/.test(a));
+}
+
+/**
+ * The exemption above is a developer-machine ergonomic, not a default: on a
+ * normal deployment it would let anyone who controls a DNS name point the
+ * fetcher into a reserved range. It is therefore opt-in via
+ * ALLOW_FAKE_IP_DNS=true (and implicitly on under Vitest, where the fixture
+ * servers rely on the surrounding guard rather than on this path).
+ */
+function fakeIpDnsAllowed(): boolean {
+  return process.env.ALLOW_FAKE_IP_DNS === 'true' || Boolean(process.env.VITEST);
+}
+
+/**
  * Validate a URL's scheme/credentials and resolve + validate every DNS answer.
  * Exported for canonical-URL validation (rel=canonical must pass the same rules).
  */
@@ -115,9 +140,11 @@ export async function validateRemoteUrl(rawUrl: string): Promise<ValidatedTarget
     }
     if (addresses.length === 0) throw new SafeFetchError(`No DNS answers for ${host}`, 'dns_failed');
   }
-  for (const addr of addresses) {
-    if (addressBlocked(addr)) {
-      throw new SafeFetchError('Destination address is not allowed', 'blocked_ip');
+  if (!(net.isIP(host) === 0 && fakeIpDnsAllowed() && isFakeIpDnsAnswer(addresses))) {
+    for (const addr of addresses) {
+      if (addressBlocked(addr)) {
+        throw new SafeFetchError('Destination address is not allowed', 'blocked_ip');
+      }
     }
   }
   return { url, addresses };
@@ -132,7 +159,10 @@ function pinnedAgent(target: ValidatedTarget): Agent {
       timeout: CONNECT_TIMEOUT_MS,
       // Pin DNS: hand net/tls the validated address. TLS servername remains
       // the URL hostname, so certificate verification is unaffected.
-      lookup(_hostname, _opts, cb) {
+      // Node's autoSelectFamily (default since Node 20) calls lookup with
+      // {all: true} and requires an ARRAY answer; the scalar form is only
+      // valid without it — support both signatures.
+      lookup(_hostname, opts, cb) {
         if (!first) {
           cb(new Error('no validated address'), '', 4);
           return;
@@ -142,7 +172,14 @@ function pinnedAgent(target: ValidatedTarget): Agent {
           cb(new Error('address not validated'), '', 4);
           return;
         }
-        cb(null, addr, net.isIP(addr) === 6 ? 6 : 4);
+        const family = net.isIP(addr) === 6 ? 6 : 4;
+        if ((opts as { all?: boolean } | undefined)?.all) {
+          (cb as unknown as (err: Error | null, addresses: Array<{ address: string; family: number }>) => void)(null, [
+            { address: addr, family },
+          ]);
+        } else {
+          cb(null, addr, family);
+        }
       },
     },
   });
@@ -189,6 +226,15 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}):
   const deadline = Date.now() + Math.min(totalTimeoutMs ?? TOTAL_TIMEOUT_MS, 60_000);
   let currentUrl = rawUrl;
 
+  // Header names are normalized once so the cross-origin credential strip
+  // below cannot be defeated by casing (`Authorization` vs `authorization`).
+  let hopHeaders: Record<string, string> = {
+    'user-agent': 'Mozilla/5.0 (compatible; Dogear/1.0; +https://github.com/dogear)',
+    accept: '*/*',
+    'accept-encoding': 'gzip, deflate, br',
+    ...Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v])),
+  };
+
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const target = await validateRemoteUrl(currentUrl);
     const remaining = deadline - Date.now();
@@ -204,12 +250,7 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}):
         signal: AbortSignal.timeout(remaining),
         headersTimeout: Math.min(remaining, 10_000),
         bodyTimeout: remaining,
-        headers: {
-          'user-agent': 'Mozilla/5.0 (compatible; Dogear/1.0; +https://github.com/dogear)',
-          accept: '*/*',
-          'accept-encoding': 'gzip, deflate, br',
-          ...headers,
-        },
+        headers: hopHeaders,
       });
     } catch (err) {
       await agent.close().catch(() => undefined);
@@ -232,7 +273,16 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}):
         if (hop === MAX_REDIRECTS) {
           throw new SafeFetchError('Too many redirects', 'too_many_redirects');
         }
-        currentUrl = new URL(resHeaders['location'], currentUrl).toString();
+        const nextUrl = new URL(resHeaders['location'], currentUrl);
+        if (nextUrl.origin !== target.url.origin) {
+          // Drop credentials when the origin changes, exactly as browsers do.
+          // Without this, a redirect from the translation provider — or a
+          // misconfigured OPENROUTER_BASE_URL — would hand the user's API key
+          // to whatever host the Location header names.
+          const { authorization: _a, cookie: _c, ...rest } = hopHeaders;
+          hopHeaders = rest;
+        }
+        currentUrl = nextUrl.toString();
         continue;
       }
 

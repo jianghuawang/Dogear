@@ -10,8 +10,19 @@ services:
       NODE_ENV: production
       DATA_DIR: /data
       ALLOW_SIGNUPS: 'false'
-      # Set to your public URL when behind a reverse proxy, e.g.
+      # Set BOTH of these when a TLS reverse proxy sits in front (see
+      # Caddyfile.example). PUBLIC_ORIGIN drives the Origin check and tells
+      # the server the deployment is HTTPS, so session cookies are issued
+      # Secure; TRUST_PROXY makes login throttling key off the real client
+      # address from X-Forwarded-For instead of the proxy's.
       # PUBLIC_ORIGIN: https://dogear.example.com
+      # TRUST_PROXY: 'true'
+      #
+      # Without them, this container is reachable over plain HTTP on the
+      # published port. That still works — cookies are then issued without
+      # the Secure flag, because a Secure cookie over HTTP is dropped by the
+      # browser and login would fail silently — but it is unencrypted, so
+      # only do it on a trusted network.
     volumes:
       - dogear-data:/data
     healthcheck:

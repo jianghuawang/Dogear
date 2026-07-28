@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 import { Hono, type Context } from 'hono';
 import { AppError } from '../lib/errors';
 import { limiters } from '../lib/rate-limit';
+import { readBodyCapped } from '../lib/read-body';
 import { exportJson, exportMarkdownZip, importOmnivoreZip, importPocketCsv, importPocketHtml } from '../services/import-export';
 import { rateLimit, requireAuth, type AppEnv } from './middleware';
 
@@ -11,10 +12,9 @@ importExportRoutes.use('*', requireAuth());
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // compressed upload cap
 
 async function readUpload(c: Context<AppEnv>): Promise<Buffer> {
-  const len = Number(c.req.header('content-length') ?? '0');
-  if (len > MAX_UPLOAD_BYTES) throw new AppError('payload_too_large', 'Upload exceeds the 100 MB limit');
-  const buf = Buffer.from(await c.req.arrayBuffer());
-  if (buf.length > MAX_UPLOAD_BYTES) throw new AppError('payload_too_large', 'Upload exceeds the 100 MB limit');
+  // The cap is enforced while streaming, so a chunked request that declares
+  // no Content-Length cannot be buffered in full before being rejected.
+  const buf = await readBodyCapped(c.req.raw, MAX_UPLOAD_BYTES);
   if (buf.length === 0) throw new AppError('bad_request', 'Empty upload');
   return buf;
 }

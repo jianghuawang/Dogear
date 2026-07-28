@@ -8,6 +8,13 @@ interface Window {
   resetAt: number;
 }
 
+/**
+ * Hard ceiling on tracked keys. Reaching it means something is cycling
+ * identities faster than windows expire, so the oldest entries are evicted
+ * rather than allowed to grow without bound.
+ */
+const MAX_KEYS = 10_000;
+
 export class RateLimiter {
   private windows = new Map<string, Window>();
 
@@ -21,18 +28,41 @@ export class RateLimiter {
     const now = Date.now();
     const w = this.windows.get(key);
     if (!w || w.resetAt <= now) {
+      // Capacity is enforced on INSERT: a caller cycling through unique keys
+      // only ever takes this branch, so pruning solely on the repeat-hit path
+      // below would never run for exactly the traffic that needs it.
+      this.ensureCapacity(now);
       this.windows.set(key, { count: 1, resetAt: now + this.windowMs });
       return true;
     }
     w.count += 1;
-    if (this.windows.size > 10_000) this.prune(now);
     return w.count <= this.limit;
+  }
+
+  private ensureCapacity(now: number): void {
+    if (this.windows.size < MAX_KEYS) return;
+    this.prune(now);
+    if (this.windows.size < MAX_KEYS) return;
+    // Still full of live windows: evict in insertion order (oldest first)
+    // until there is room. Evicting an active window can only be generous,
+    // never punitive, so this degrades safely.
+    const excess = this.windows.size - MAX_KEYS + 1;
+    let evicted = 0;
+    for (const k of this.windows.keys()) {
+      this.windows.delete(k);
+      if (++evicted >= excess) break;
+    }
   }
 
   private prune(now: number): void {
     for (const [k, w] of this.windows) {
       if (w.resetAt <= now) this.windows.delete(k);
     }
+  }
+
+  /** Tracked key count — exposed for the capacity regression test. */
+  get size(): number {
+    return this.windows.size;
   }
 
   reset(): void {
