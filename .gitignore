@@ -10,3 +10,8 @@ data/
 coverage/
 .DS_Store
 apps/web/dev-dist/
+
+# Local agent tool state. Anchored to the repo root on purpose, so that
+# project-scoped skills such as apps/web/.claude/ stay tracked.
+/.claude/
+/.serena/
